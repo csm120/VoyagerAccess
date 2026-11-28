@@ -1,10 +1,19 @@
 # New in Voyager Access
 
+## Saturday November 28th 2026
+
+Version 0.4.6
+
+- Changed: when one of Voyager's own systems is knocked out, you hear one line, like "Voyager, Engines, aft disabled", which names the side. The game's own "Subsystem Destroyed" message for it isn't read as well any more, even when the game shows it late after a pause.
+- Fixed: some battle messages were read twice, the second time in the game's own words, like "Subsystem Destroyed: Engine" right after "Subsystem Destroyed: Voyager's Engine".
+- Changed: the away mission tutorials say "Up and Down move through the tasks".
+- Changed: the keyboard guide says 1 to 6 for the heroes' abilities, the same as F1. The game has keys for six; with three heroes in a battle you get three.
+
 ## Friday November 27th 2026
 
 Version 0.4.5
 
-- New: H answers a waiting call straight away when there's only one. With two or more, the list opens as before and Enter answers the one you're on.
+- New: H answers a waiting call right away when there's only one. With two or more, the list opens as before and Enter answers the one you're on.
 - Fixed: in a conversation, Enter sometimes did nothing and you heard "The line has not moved on yet." The game takes Enter only as a quick tap, and when the game stalls for a moment the press counts as a hold and is ignored. Voyager Access now notices that and presses again for you.
 - Changed: in battle, K reads your abilities in the order you can use them: ready ones first, then the one that will be ready soonest, then any in use, then any unavailable. Each one still starts with its key. I twice keeps them in key order.
 - New: in battle, the enemy system you target on the Orders wheel is announced when it's down to half health, when it's knocked out, like "Kazon Raider, Weapons, starboard disabled", and when it's working again. Voyager's own systems are announced when one is knocked out and when it's working again.
@@ -210,7 +219,7 @@ Version 0.3.90
 
 All of this came from my first real run through the new away missions this morning.
 
-- Fixed: with the J room list open, Page Up and Page Down moved the ship view to another deck, but the arrows kept walking the list, so I kept ending up back on the deck I started from. Now Page Up, Page Down, Left and Right close the list and move the ship view, and the arrows follow.
+- Fixed: with the J room list open, Page Up and Page Down moved the ship view to another deck, but the arrows kept moving through the list, so I kept ending up back on the deck I started from. Now Page Up, Page Down, Left and Right close the list and move the ship view, and the arrows follow.
 - Fixed: choosing "Return later" at a mission point made the mod say the event there didn't start and tell me to fly away and back. It did start; I just put it off. That message now only comes when the game really held an event back.
 - Fixed: pressing H while an event window was open over the map said calls are answered in the ship view or the System Map, which sounded like there was no call. When a call is waiting behind the window, H now says so.
 - Changed: the key notes the mod adds to the game's away mission tutorials describe the new task list, and "Enter on Confirm confirms" is now "Enter on Confirm makes the choice." The Consequences tutorial covers major decisions in away missions as well as in conversations.
@@ -1387,7 +1396,7 @@ Version 0.1.9
 Away missions are playable.
 
 - New: the mission's story is read.
-- New: Up and Down walk each challenge: what each choice needs, each hero's skill against it, and Confirm. Enter on a hero selects them, and Enter on Confirm confirms. The game itself has no keyboard controls on this screen.
+- New: Up and Down go through each challenge: what each choice needs, each hero's skill against it, and Confirm. Enter on a hero selects them, and Enter on Confirm confirms. The game itself has no keyboard controls on this screen.
 - New: results are read: success or failure, what happened, the reward, and who is now fatigued.
 - New: the end of the mission is read: the experience earned and each hero's new rank.
 

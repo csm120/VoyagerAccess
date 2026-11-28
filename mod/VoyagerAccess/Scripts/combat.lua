@@ -847,11 +847,29 @@ local function alert_poll(w)
         elseif p and p:find("^/Engine/Transient%.") then
             local okt, raw = pcall(pop.text_under, p)
             local s = okt and plain(raw or "") or ""
-            if s ~= "" and s ~= toast_said[p] and s ~= pop.last_read(p) then
+            -- popups' own words, and the game's words before popups added
+            -- whose subsystem it was: "Subsystem Destroyed: Engine" was said
+            -- again after "... Voyager's Engine" (VM, 2026-11-28). Checked
+            -- again when it would be said, in case popups read it meanwhile.
+            local function said_by_popups()
+                return s == pop.last_read(p) or s == pop.last_raw(p)
+            end
+            if s ~= "" and s ~= toast_said[p] and not said_by_popups() then
                 -- The shield line may come just after its toast (another
                 -- tick's hit): decided a moment later.
                 ExecuteInGameThreadWithDelay(700, function()
                     pcall(function()
+                        if said_by_popups() then
+                            print("[VoyagerAccess] combat: banner left out (said by popups): " .. s .. "\n")
+                            return
+                        end
+                        -- A later showing of the reused toast, which popups
+                        -- does not hear (Fable review, 2026-11-28).
+                        local sysb = s:match("Subsystem Destroyed:%s*([%a ]-)%.?$")
+                        if sysb and M.own_knockout_said(sysb) then
+                            print("[VoyagerAccess] combat: banner left to the systems watch: " .. s .. "\n")
+                            return
+                        end
                         if os.clock() - shield_said_at < 2.5 then
                             print("[VoyagerAccess] combat: banner left out (shield line): " .. s .. "\n")
                             return
@@ -1260,7 +1278,15 @@ local function system_key(c, s)
 end
 -- fresh: take this look as the new baseline, saying nothing (a target just
 -- chosen: damage done while another system was targeted is not news).
-local function look_system(ship, c, s, half, fresh)
+-- Voyager's own knock-outs the watch said: system name in lower case,
+-- without the side ("engines") -> true while that system is still out. The
+-- game's "Subsystem Destroyed" toast for the same system is then left out
+-- (M.own_knockout_said). Not for 3 s only: the game holds its toasts while
+-- the battle is paused and queues one behind another, and the toast came
+-- 15 s after the line and was said (VM, 2026-11-28).
+local own_out = {}
+local own_ship = nil   -- Voyager's name as the watch said it
+local function look_system(ship, c, s, half, fresh, own)
     local hp, max = s.HitPointsCurrent, s.HitPointsMax
     -- A read that failed is no sample: it made a knock-out of nothing.
     if type(hp) ~= "number" or type(max) ~= "number" then return end
@@ -1278,6 +1304,15 @@ local function look_system(ship, c, s, half, fresh)
     print("[VoyagerAccess] combat: system " .. ev .. ": " .. name .. "\n")
     local T = { out = "{s} disabled", back = "{s} working again", half = "{s}, half health" }
     speech.say(require("tr").fill(T[ev], name), false)
+    -- Not with no name: "" would match every toast (Fable review). On
+    -- "back" the record stays 20 s: a toast held through a pause can show
+    -- after a quick repair (Fable review, 2026-11-28). A real new knock-out
+    -- is said by the watch itself, so the tail hides nothing new.
+    if own and (ev == "out" or ev == "back") then
+        local key = plain(s.Name:ToString()):lower()
+        if key ~= "" then own_out[key] = (ev == "out") or os.clock() end
+        if ship ~= "" then own_ship = ship end
+    end
 end
 local function systems_poll(w)
     if not w then return end
@@ -1291,7 +1326,7 @@ local function systems_poll(w)
         pcall(function()
             pc.Subsystems:ForEach(function(_, e)
                 local s = e:get()
-                if s and s:IsValid() then pcall(look_system, me, pc, s, false, false) end
+                if s and s:IsValid() then pcall(look_system, me, pc, s, false, false, true) end
             end)
         end)
     end
@@ -1316,6 +1351,27 @@ local function systems_poll(w)
         look_system(ship, c, s, true, fresh)
     end)
     if not seen_target then target_key = nil end
+end
+
+-- The game's "Subsystem Destroyed: Engine" toast or banner: true when the
+-- watch has said Voyager's own matching system knocked out and it is still
+-- out ("Voyager, Engines, aft disabled", which names the side), so the toast is
+-- left out (Casey, 2026-11-28: one line, the more informative one). The
+-- watch looks first, so a knock-out the toast came ahead of is said by it
+-- now. Only a line actually said counts: a system already out, one with no
+-- baseline, or an enemy's leaves the toast to be said (Fable review).
+-- owner: whose toast it is, when popups found out (another ship's is never
+-- left out; Fable review, 2026-11-28).
+function M.own_knockout_said(sys, owner)
+    pcall(function() if M.active() then systems_poll(main()) end end)
+    local b = (sys or ""):lower()
+    if b == "" then return false end
+    if owner and own_ship and owner ~= own_ship then return false end
+    for a, v in pairs(own_out) do
+        local counts = v == true or (type(v) == "number" and os.clock() - v <= 20)
+        if counts and (a == b or a:sub(1, #b) == b or b:sub(1, #a) == a) then return true end
+    end
+    return false
 end
 
 -- The combat window's own pause event (OnCombatPauseChanged on the
@@ -1418,6 +1474,7 @@ local function poll()
         if was_active then
             energy.level, energy.max, energy.order, energy.selected = {}, {}, {}, nil
             systems = {}
+            own_out, own_ship = {}, nil
             target_key = nil
         end
         was_active = false

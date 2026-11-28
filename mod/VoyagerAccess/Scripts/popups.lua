@@ -148,6 +148,10 @@ local NOISE = { CLOSE = true, TUTORIAL = true, ["ENTER SHIP"] = true }
 
 local announced = {}   -- path -> true while it stays on screen
 local last_text = {}   -- path -> text last read, for windows read again on change
+-- path -> a battle toast's own text before the owner was added ("Subsystem
+-- Destroyed: Engine"), so combat.lua's banner reader can tell it was said
+-- (VM, 2026-11-28: said twice, once with "Voyager's" and once without).
+local raw_text = {}
 
 -- True once the window at path has been read (focus.lua's window list).
 -- Read the windows whose path contains needle again on their next change,
@@ -1280,10 +1284,10 @@ local TUTORIAL_KEYS = {
     ["Gray Mode"] = "C reads your Deuterium and energy",
     ["Repairing Rooms"] = "choose the damaged room in the ship view or from the J room list, press Enter, then Enter on Repair",
     ["Transporter Room"] = "on the away team screen, Up and Down move between the slots and Enter chooses a hero; once every slot is filled, End moves to Start Mission and Enter starts it",
-    ["Away Mission"] = "Up and Down walk the tasks, their heroes and Confirm; Left and Right, or Page Up and Page Down, jump between tasks. Enter on a hero selects or removes them and says the new chance; Enter on Confirm makes the choice",
+    ["Away Mission"] = "Up and Down move through the tasks, their heroes and Confirm; Left and Right, or Page Up and Page Down, jump between tasks. Enter on a hero selects or removes them and says the new chance; Enter on Confirm makes the choice",
     ["Fatigue"] = "a hero's fatigue is said in away mission results; N, Overview, then the Heroes tab lists your heroes",
-    ["Away Mission Risks"] = "a dangerous task says its danger level, out of 3; Up and Down walk the tasks, their heroes and Confirm, and Enter on Confirm makes the choice",
-    ["Away Mission - Advanced"] = "Up and Down walk the tasks, their heroes and Confirm; Left and Right, or Page Up and Page Down, jump between tasks. Enter on a hero selects or removes them and says the new chance; Enter on Confirm makes the choice",
+    ["Away Mission Risks"] = "a dangerous task says its danger level, out of 3; Up and Down move through the tasks, their heroes and Confirm, and Enter on Confirm makes the choice",
+    ["Away Mission - Advanced"] = "Up and Down move through the tasks, their heroes and Confirm; Left and Right, or Page Up and Page Down, jump between tasks. Enter on a hero selects or removes them and says the new chance; Enter on Confirm makes the choice",
     ["Consequences"] = "In a conversation, Up and Down move between the options, each says its outcome odds, and Enter picks one; a major decision says so and is held for you. In an away mission, a task line says Major decision, and Enter on Confirm makes the choice",
     ["Morale"] = "press N, choose Overview, then press Right to reach the Morale tab",
     ["Life Support"] = "rooms say on or off as you move through the decks; open Life support with Enter and press Enter on its power button",
@@ -2193,6 +2197,15 @@ function M.last_read(path)
     return t ~= "\0" and t or nil
 end
 
+-- A battle toast's text as the game wrote it, when popups read it in the
+-- last 3 s (the banner reader looks within a second; older, and a close
+-- popups never heard would hide a later banner with the same words).
+function M.last_raw(path)
+    local r = raw_text[path]
+    if r and os.clock() - r.at <= 3 then return r.text end
+    return nil
+end
+
 -- All on-screen text inside the widget at path, in reading order.
 function M.text_under(path)
     return M.text_from(parts_under(path), path)
@@ -2597,6 +2610,7 @@ local function read_window(p, reread)
     -- ("Voyager Shield Down: Right"); L says bow, aft, port and
     -- starboard, so the toasts do too (VM, 2026-10-14).
     if p:find("Toast_Notification", 1, true) then
+        raw_text[p] = { text = text, at = os.clock() }
         local SIDES = { Right = "starboard", Left = "port", Front = "bow", Back = "aft", Rear = "aft" }
         text = text:gsub(":%s*(%a+)(%.?)$", function(w, dot)
             return SIDES[w] and (": " .. require("tr").word(SIDES[w]) .. dot) or nil
@@ -2610,6 +2624,18 @@ local function read_window(p, reread)
         end
         local okw, owner = pcall(function() return sys and require("combat").destroyed_owner(sys, low) end)
         if okw and owner then text = text:gsub(":%s*" .. sys, function() return ": " .. require("tr").fill("{s}'s {s}", owner, sys) end, 1) end
+        -- Voyager's own system knocked out: the systems watch said it with
+        -- its side ("Voyager, Engines, aft disabled"), so this toast is left
+        -- out (Casey, 2026-11-28: one line, the more informative one). Only
+        -- when the watch really said it. Kept in raw_text, so the banner
+        -- reader leaves it out too.
+        if sys and not low then
+            local okl, said = pcall(function() return require("combat").own_knockout_said(sys, okw and owner or nil) end)
+            if okl and said then
+                print("[VoyagerAccess] popups: own subsystem toast left to the systems watch: " .. text .. "\n")
+                quiet = true
+            end
+        end
     end
     -- The warning's buttons ("Continue", "Return"), read with its message
     -- since 2026-10-16, are left out by tree_parts now, by class: the
@@ -2881,6 +2907,7 @@ local function tell(list, ...)
     end
 end
 dropped = function(p, cls)
+    raw_text[p] = nil
     print("[VoyagerAccess] popups: closed " .. (p:match("([%w_]+)$") or "?") .. " (destroyed)\n")
     tell(close_listeners, p, cls)
 end
@@ -2929,6 +2956,9 @@ local function process(p, kind, trust, retry)
         end
         local was = open[p]
         open[p], announced[p], last_text[p], settle[p] = nil, nil, nil, nil
+        -- The game reuses the toast and popups hears only its first showing:
+        -- a raw text kept past the close would hide the next identical banner.
+        raw_text[p] = nil
         -- A read waiting after a reopen is for a showing that is over.
         reopen_wait[p] = nil
         room_wait[p] = nil

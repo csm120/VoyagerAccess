@@ -161,7 +161,7 @@ follows them.
    effects, a combat room with its count and power); Home and End go to the
    ends, and Enter repeats the line. On the Heroes tab, Up and Down choose a
    hero and read their details. Escape closes the Overview.
-10. Combat: the game's own keys work (Space pauses and resumes, 1 to 3 use
+10. Combat: the game's own keys work (Space pauses and resumes, 1 to 6 use
    the heroes' abilities, Tab changes target, Shift fires a torpedo, Left
    and Right pick a system and Up and Down move energy to it). Enter opens
    Orders (so does the game's E); the order wheel is a list (Up, Down,
