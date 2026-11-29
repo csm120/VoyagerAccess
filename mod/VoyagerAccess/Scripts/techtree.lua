@@ -404,12 +404,31 @@ local function cycles_word(n)
     return word
 end
 
+-- Which costs are short, as rooms say it (construction.lua): "Missing
+-- resources: research points, 40 of 100". costs is { word, id, amount }
+-- from the panel's icon numbers, have(id) the stock or nil. Cycles are
+-- time, not a stock. nil when nothing is short or no stock is known (Crew
+-- Tier 3 said only "Insufficient Resources", Casey's play, 2026-11-28).
+function M.shortage_text(costs, have)
+    local short = {}
+    for _, c in ipairs(costs or {}) do
+        if c.id ~= "Cycle" then
+            local ok, n = pcall(have, c.id)
+            if ok and type(n) == "number" and n < c.amount then
+                short[#short + 1] = c.word .. ", " .. math.floor(n) .. " of " .. c.amount
+            end
+        end
+    end
+    return #short > 0 and ("Missing resources: " .. table.concat(short, "; ")) or nil
+end
+
 local function view_texts(view)
     local W = StaticFindObject("/Script/UMG.UserWidget")
     local PANEL = StaticFindObject("/Script/UMG.PanelWidget")
     local BTN = StaticFindObject("/Script/CommonUI.CommonButtonBase")
     local IMG = StaticFindObject("/Script/UMG.Image")
     local out, icon = {}, nil
+    local costs = {}
     local function walk(w, depth)
         if depth > 40 or not (w and w:IsValid()) or not in_tree(w) then return end
         if w:IsA(BTN) then return end
@@ -442,6 +461,9 @@ local function view_texts(view)
                             word = require("text").game_resource_name(id) or icon
                         end
                     end
+                    local id = icon == "research points" and "SciencePoints" or icon == "cycles" and "Cycle"
+                        or (icon:gsub("^%l", string.upper))
+                    costs[#costs + 1] = { word = word, id = id, amount = tonumber(t) }
                     t = t .. " " .. word
                 -- The game's own "14 remaining" in any language: a number
                 -- and one word ("14 verbleibend" had no unit, firefly82's
@@ -464,7 +486,7 @@ local function view_texts(view)
         end
     end
     walk(view, 0)
-    return out
+    return out, costs
 end
 
 local function view_text(view, start, abort)
@@ -477,7 +499,7 @@ local function view_text(view, start, abort)
         local t = view.TechNameTextBlock
         if t and t:IsValid() then field_name = (t:GetText():ToString():gsub("<[^>]*>", ""):gsub("^%s+", ""):gsub("%s+$", "")) end
     end)
-    local texts = view_texts(view)
+    local texts, cost_list = view_texts(view)
     local at = nil
     if field_name ~= "" then
         for i, s in ipairs(texts) do if s == field_name then at = i break end end
@@ -503,6 +525,17 @@ local function view_text(view, start, abort)
     end)
     if #costs > 0 then parts[#parts + 1] = table.concat(costs, ", ") end
     for _, s in ipairs(rest) do parts[#parts + 1] = s end
+    -- Only where research cannot start (its Start hidden, as with Crew Tier
+    -- 3) and is not running (paid already). Not yet heard on a researched
+    -- technology's panel, whose costs may still show.
+    if not start and not abort then
+        pcall(function()
+            local rm = FindFirstOf("STVResourceManager")
+            if not (rm and rm:IsValid()) then return end
+            local short = M.shortage_text(cost_list, function(id) return rm:GetResourceAmount(id, false) end)
+            if short then parts[#parts + 1] = short end
+        end)
+    end
     parts[#parts + 1] = start and "Enter begins the research, Escape closes"
         or abort and "Enter aborts the research, Escape closes" or "Escape closes"
     for i, s in ipairs(parts) do parts[i] = s:gsub("%.%s*$", "") end

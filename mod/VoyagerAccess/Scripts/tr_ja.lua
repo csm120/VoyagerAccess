@@ -100,6 +100,7 @@ return {
     [" of "] = "、最大",
     ["hull {s}"] = "船体 {s}",
     ["shield down: {s}"] = "シールド消失: {s}",
+    ["{s} shield {s}"] = "{1}シールド{2}",
     ["{s} disabled"] = "機能停止: {s}",
     ["{s} working again"] = "復旧: {s}",
     ["{s}, half health"] = "{s}、耐久50%",
@@ -543,6 +544,7 @@ return {
     ["Combat power {n}"] = "戦闘力{n}",
     [" against {n}"] = "、相手は{n}",
     ["Hull {n}"] = "船体{n}",
+    ["Warp core integrity {n}"] = "ワープコア強度{n}",
     ["Survival chance {n}%"] = "生存確率{n}%",
     ["Torpedoes added {n}"] = "追加した魚雷{n}",
     ["{s} +{n}"] = "{s} プラス{n}",
@@ -970,6 +972,7 @@ return {
     ["Gray Mode"] = "グレーモード",
     ["Tier {n}"] = "ティア{n}",
     [", makes {n} energy, burns {n} deuterium per cycle"] = "、1サイクルあたりエネルギー{n}を生み出し、重水素{n}を消費",
+    ["Warp core integrity {n} of {n}, repairs {n} per cycle"] = "ワープコア強度 {2}中{1}、1サイクルあたり{3}修復",
     ["{s} did not engage"] = "{s}は作動しませんでした",
     [". Deuterium {n}"] = "。重水素{n}",
 

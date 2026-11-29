@@ -182,6 +182,67 @@ local function shape(s) return (bare(s):gsub("[%+%-]?%d[%d,%.]*", "#")) end
 -- as "Done: Wait until..." (Dark Frontier, VM, 2026-10-18).
 local recent_done = {}
 
+-- The tracker's "Accept COMMS request" goal in every language the game
+-- ships (ST_Questline_SharedStrings FormatQuestTrackerAnswerCall, from the
+-- offline reader, 2026-11-28). The player has just answered that call, so
+-- "Done: Accept COMMS request" after it sounded like the request was still
+-- waiting (Casey, 2026-11-28); the next objective is said alone.
+local ANSWER_CALL = {}
+local function call_key(s) return (s:gsub("[%s%.\u{3002}]+$", "")) end
+for _, s in ipairs({
+    "Accept COMMS request.", "COMMS-Anfrage annehmen", "Responde la llamada entrante.",
+    "R\u{e9}pondre \u{e0} la communication entrante", "\u{901a}\u{4fe1}\u{306b}\u{5fdc}\u{7b54}\u{3059}\u{308b}",
+    "Odbierz po\u{142}\u{105}czenie przychodz\u{105}ce.",
+    "\u{41f}\u{440}\u{438}\u{43d}\u{44f}\u{442}\u{44c} \u{432}\u{44b}\u{437}\u{43e}\u{432} \u{43f}\u{43e} \u{43a}\u{43e}\u{43c}\u{43c}\u{443}\u{43d}\u{438}\u{43a}\u{430}\u{442}\u{43e}\u{440}\u{443}",
+    "\u{63a5}\u{542c}\u{901a}\u{8baf}\u{8bf7}\u{6c42}\u{3002}",
+}) do ANSWER_CALL[call_key(s)] = true end
+
+-- The call goal has about 30 wordings ("Accept the COMMS request to start
+-- Kes and Tanis's conversation.", Casey's play, 2026-11-28), and most
+-- languages drop the word COMMS, so text cannot tell them all. A call
+-- answered (the game's STVJourneySubsystem:ClickedIncomingCall, hooked in
+-- M.install) whose conversation ended moments ago: the goals that went
+-- with it are the call's, and are not said as Done.
+local call_at = nil
+-- The call's conversation is watched once a second until it has been over
+-- for 3 s (then the marker goes) or 15 minutes pass: between tracker changes
+-- nothing else cleared it, and a later conversation looked like the call's
+-- (Fable re-review, 2026-11-28).
+local call_watch = 0
+function M.call_answered()
+    call_at = os.clock()
+    call_watch = call_watch + 1
+    local mine, mark = call_watch, call_at
+    print("[VoyagerAccess] quest: a call was answered\n")
+    local function look()
+        if call_watch ~= mine or call_at ~= mark then return end
+        local now = os.clock()
+        if now - mark > 900 then call_at = nil return end
+        local okd, up = pcall(function() return require("dialogue").active() end)
+        local oks, seen = pcall(function() return require("dialogue").seen_at end)
+        if not (okd and up) and oks and type(seen) == "number" and seen >= mark and now - seen >= 3 then
+            call_at = nil
+            return
+        end
+        ExecuteInGameThreadWithDelay(1000, function() pcall(look) end)
+    end
+    ExecuteInGameThreadWithDelay(1000, function() pcall(look) end)
+end
+-- The marker lasts only for that call's own conversation (reviews, 2026-11-28:
+-- a call that changed no goal left it set, and a later conversation's real
+-- Done was silenced): it goes once that conversation has been over for 3 s,
+-- after 15 minutes with no conversation, and on a load.
+function M.after_call()
+    if not call_at then return false end
+    local okd, seen = pcall(function() return require("dialogue").seen_at end)
+    local now = os.clock()
+    if now - call_at > 900 then call_at = nil return false end
+    if not (okd and type(seen) == "number" and seen >= call_at) then return false end
+    if now - seen >= 3 then call_at = nil return false end
+    return true
+end
+function M.forget_call() call_at = nil end
+
 function M.changes(old, new)
     local function index(list)
         local missions, goals, shapes = {}, {}, {}
@@ -198,6 +259,7 @@ function M.changes(old, new)
     local old_m, old_g, old_s = index(old)
     local new_m, new_g, new_s = index(new)
     local parts = {}
+    local silenced = false   -- a call's goal left out on purpose
     local done, ended = {}, {}
     local lost_in = {}   -- missions that lost a goal in this change
     for _, m in ipairs(old) do
@@ -245,8 +307,26 @@ function M.changes(old, new)
         if back then
             parts[#parts + 1] = "On hold: " .. table.concat(done, ". ")
         else
-            parts[#parts + 1] = "Done: " .. table.concat(done, ". ")
-            for _, g in ipairs(done) do recent_done[bare(g)] = now end
+            local said = {}
+            local okc, quiet = pcall(M.after_call)
+            quiet = okc and quiet
+            if quiet then call_at = nil end
+            -- After a call only one goal is the call's: with one goal gone it
+            -- is that one; with more, only those the text list knows, so a
+            -- hull goal finished in the same update is still said (GPT
+            -- review, 2026-11-28).
+            local one = #done == 1
+            for _, g in ipairs(done) do
+                recent_done[bare(g)] = now
+                -- The game's word COMMS stays in most English, German, French
+                -- and Polish wordings; Spanish, Japanese, Russian and Chinese
+                -- drop it (offline reader, 2026-11-28).
+                local call_goal = ANSWER_CALL[call_key(bare(g))] or (quiet and (one or g:find("COMMS", 1, true) ~= nil))
+                -- Its own full stop goes: two goals were joined as
+                -- "conversation.. Repair" (review test, 2026-11-28).
+                if call_goal then silenced = true else said[#said + 1] = (g:gsub("%s*%.%s*$", "")) end
+            end
+            if #said > 0 then parts[#parts + 1] = "Done: " .. table.concat(said, ". ") end
         end
     end
     if #ended > 0 then parts[#parts + 1] = (#ended == 1 and "Mission ended: " or "Missions ended: ") .. table.concat(ended, ", ") end
@@ -270,7 +350,9 @@ function M.changes(old, new)
             parts[#parts + 1] = head .. goals
         end
     end
-    if #parts == 0 then return nil end
+    -- "" when only a call's goal went: nothing to say, where nil makes the
+    -- caller read the whole tracker again (GPT review, 2026-11-28).
+    if #parts == 0 then return silenced and "" or nil end
     for i, s in ipairs(parts) do parts[i] = s:gsub("%s*%.%s*$", "") end
     return table.concat(parts, ". ") .. "."
 end
@@ -371,6 +453,7 @@ local function look()
         local said_now = now
         ExecuteInGameThreadWithDelay(300, function()
             local okc, change = pcall(function() return before and M.changes(before, missions) end)
+            if okc and change == "" then return end
             speech.say((okc and change) or ("Objective: " .. said_now), false)
         end)
         last = now
@@ -437,6 +520,11 @@ function M.install()
     require("keys").on("o", M.say_objective)
     local okh = pcall(RegisterHook, "/Script/STVoyager.STVQuestTrackerWidget:UpdateQuestLine", function() M.request_look() end)
     print("[VoyagerAccess] quest: tracker event " .. (okh and "hooked" or "not hooked") .. "\n")
+    -- A call answered, however (H, the call list, a click): M.after_call.
+    -- view.lua's H also calls M.call_answered, in case this never fires.
+    local CALL = "/Script/STVoyager.STVJourneySubsystem:ClickedIncomingCall"
+    local okcall = StaticFindObject(CALL) ~= nil and pcall(RegisterHook, CALL, function() M.call_answered() end)
+    print("[VoyagerAccess] quest: call answered event " .. (okcall and "hooked" or "not hooked") .. "\n")
     -- A battle's end from the game's event bus (firefly82's census, 26
     -- October): the objectives held back during the battle are looked at
     -- then. The one-second retry while the battle screen is up stays as the
@@ -455,7 +543,7 @@ function M.install()
     popups.on_widget("WBP_QuestLineDisplay_C", function(p) hook_widget(p, LINE) end)
     popups.on_widget("WBP_QuestDisplay_C", function(p) hook_widget(p, GOAL) end)
     -- The main menu: a load is coming.
-    popups.on_widget("WBP_MainMenu_C", function() fresh_load = true end)
+    popups.on_widget("WBP_MainMenu_C", function() fresh_load = true; call_at = nil end)
     -- Likewise a Q Trial sector's results, Game Over and the save window,
     -- when one is read: look() only saw them if a tracker event came while
     -- they were open, and after a Q Trial sector change the old sector's
@@ -463,7 +551,7 @@ function M.install()
     -- Guard" instead of the new list (VM, 2026-10-21). On reading, not on
     -- the game making the widget, which it may do without showing it.
     local LEAVING = { WBP_SandboxSectorResult_C = true, WBP_GameOver_C = true, WBP_LoadSectorSaveWindow_C = true }
-    popups.on_read(function(_, cls) if LEAVING[cls] then fresh_load = true end end)
+    popups.on_read(function(_, cls) if LEAVING[cls] then fresh_load = true; call_at = nil end end)
     for cls, names in pairs({ WBP_QuestLineDisplay_C = LINE, WBP_QuestDisplay_C = GOAL }) do
         for _, w in ipairs(FindAllOf(cls) or {}) do
             local p = w:IsValid() and w:GetFullName():match("^%S+%s+(.+)$")

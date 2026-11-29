@@ -100,6 +100,7 @@ return {
     [" of "] = " из ",
     ["hull {s}"] = "корпус {s}",
     ["shield down: {s}"] = "щит отключён: {s}",
+    ["{s} shield {s}"] = "щит {1} {2}",
     ["{s} disabled"] = "отказ системы: {s}",
     ["{s} working again"] = "снова работает: {s}",
     ["{s}, half health"] = "{s}, осталось 50 процентов прочности",
@@ -543,6 +544,7 @@ return {
     ["Combat power {n}"] = "Боевая мощь {n}",
     [" against {n}"] = " против {n}",
     ["Hull {n}"] = "Корпус {n}",
+    ["Warp core integrity {n}"] = "Целостность варп-ядра {n}",
     ["Survival chance {n}%"] = "Шанс выживания {n}%",
     ["Torpedoes added {n}"] = "Добавлено торпед: {n}",
     ["{s} +{n}"] = "{s} плюс {n}",
@@ -970,6 +972,7 @@ return {
     ["Gray Mode"] = "Серый режим",
     ["Tier {n}"] = "Уровень {n}",
     [", makes {n} energy, burns {n} deuterium per cycle"] = ", вырабатывает энергию {n}, сжигает дейтерий {n} за цикл",
+    ["Warp core integrity {n} of {n}, repairs {n} per cycle"] = "Целостность варп-ядра {n} из {n}, ремонт {n} за цикл",
     ["{s} did not engage"] = "{s}: не включился",
     [". Deuterium {n}"] = ". Дейтерий {n}",
 

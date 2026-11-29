@@ -100,6 +100,7 @@ return {
     [" of "] = " z ",
     ["hull {s}"] = "kadłub {s}",
     ["shield down: {s}"] = "osłona zniszczona: {s}",
+    ["{s} shield {s}"] = "osłona {1} {2}",
     ["{s} disabled"] = "nie działa: {s}",
     ["{s} working again"] = "znów działa: {s}",
     ["{s}, half health"] = "{s}, wytrzymałość 50 procent",
@@ -543,6 +544,7 @@ return {
     ["Combat power {n}"] = "Siła bojowa {n}",
     [" against {n}"] = " przeciw {n}",
     ["Hull {n}"] = "Kadłub {n}",
+    ["Warp core integrity {n}"] = "Integralność rdzenia warp {n}",
     ["Survival chance {n}%"] = "Szansa przetrwania {n}%",
     ["Torpedoes added {n}"] = "Dodane torpedy {n}",
     ["{s} +{n}"] = "{s} plus {n}",
@@ -970,6 +972,7 @@ return {
     ["Gray Mode"] = "Tryb szary",
     ["Tier {n}"] = "Poziom {n}",
     [", makes {n} energy, burns {n} deuterium per cycle"] = ", wytwarza {n} energii, zużywa {n} deuteru na cykl",
+    ["Warp core integrity {n} of {n}, repairs {n} per cycle"] = "Integralność rdzenia warp {n} z {n}, naprawa {n} na cykl",
     ["{s} did not engage"] = "{s}: nie włączono",
     [". Deuterium {n}"] = ". Deuter {n}",
 

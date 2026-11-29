@@ -89,6 +89,22 @@ function M.label(path)
             end)
         end
         if ok2 and level > max then text = text .. ", locked" end
+        -- A damaged warp core: its integrity and repair per cycle, as the
+        -- tab's Integrity and RepairSpeed show beside the tiers; the mod
+        -- said only "Tier 2, locked" after a subspace shear wave (Casey,
+        -- 2026-11-28). On the running tier only, so it is said once.
+        if ok1 and selected == level then
+            pcall(function()
+                local now, top, rate = cm:GetWarpCoreIntegrity(), cm:GetMaxWarpCoreIntegrity(), cm:GetWarpCoreIntegrityRepairPerCycle()
+                if type(now) ~= "number" or type(top) ~= "number" or top <= 0 or now >= top then return end
+                local function fig(x)
+                    if math.abs(x - math.floor(x + 0.5)) < 0.05 then return tostring(math.floor(x + 0.5)) end
+                    return string.format("%.1f", x)
+                end
+                text = text .. ". " .. string.format("Warp core integrity %s of %s, repairs %s per cycle",
+                    fig(now), fig(top), fig(type(rate) == "number" and rate or 0))
+            end)
+        end
     end
     return text
 end

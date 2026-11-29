@@ -255,6 +255,7 @@ local function answer_single(tries, key_at)
         local t = ""
         pcall(function() t = c.NotificationText:GetText():ToString() end)
         print("[VoyagerAccess] view: H answers the only call\n")
+        pcall(function() require("quest").call_answered() end)
         speech.say(string.format("Incoming call: %s", t ~= "" and t or require("tr").word("unnamed")), true)
         pcall(function()
             c:HandleButtonPressed()

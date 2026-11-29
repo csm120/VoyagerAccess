@@ -398,6 +398,66 @@ end
 
 M.ring_buttons = ring_buttons
 
+-- The battle's order wheel opens on the segment chosen last on that page
+-- (Casey, 2026-11-28: Offensive Actions nearly every time, three Downs
+-- away; "last page works well"). The game's order is kept; only the first
+-- focus moves. A page is known by its set of names, so a segment that moved
+-- is found again; a name on two segments (Weapons bow and aft) is not
+-- remembered, since which one is not known by name.
+local ring_last = {}
+local function ring_sig(labels)
+    local s = {}
+    for i, l in ipairs(labels) do s[i] = tostring(l) end
+    table.sort(s)
+    return table.concat(s, "\0")
+end
+function M.ring_note(labels, i)
+    local pick = labels[i]
+    local sig = ring_sig(labels)
+    -- A name on two segments cannot be found again by name: the page's old
+    -- choice goes, so it does not open on a stale one (GPT review,
+    -- 2026-11-28: Engines once, then aft Weapons, reopened on Engines).
+    if pick == nil then ring_last[sig] = nil return false end
+    for j, l in ipairs(labels) do
+        if j ~= i and l == pick then ring_last[sig] = nil return false end
+    end
+    ring_last[sig] = pick
+    return true
+end
+function M.ring_start(labels)
+    local pick = ring_last[ring_sig(labels)]
+    if pick ~= nil then
+        for i, l in ipairs(labels) do
+            if l == pick then return i end
+        end
+    end
+    return 1
+end
+
+-- The same for the mod's window button list over a battle wheel (the
+-- wheel's segments are listed there, not focused by the game): the
+-- segments' names, or nil when the window is not a wheel or no battle is on.
+-- A segment whose command has no name (the Back button) gives its path's
+-- last part, so the list still lines up.
+function M.virtual_ring_labels(window, buttons)
+    if not (window and window:find("WBP_RadialMenu_C", 1, true)) then return nil end
+    local okc, up = pcall(function() return require("combat").screen_up() end)
+    if not (okc and up) then return nil end
+    local labels = {}
+    for i, bp in ipairs(buttons or {}) do
+        local b = resolve(bp)
+        local ok, l = pcall(M.radial_label, b)
+        if not (ok and type(l) == "string" and l ~= "") then
+            local okt, t = pcall(label_for, b, bp)
+            l = (okt and type(t) == "string" and t:match("^([^,%.]+)")) or bp:match("([^%.]+)$")
+        end
+        -- The lock comes and goes with the battle ("OFFENSIVE ACTIONS,
+        -- locked" in Casey's log, 2026-11-28); a page keeps its names.
+        labels[i] = (l:gsub(", locked$", ""))
+    end
+    return labels
+end
+
 -- A segment's name from its command asset, for when its details cannot be
 -- read. "OpenMenu_RoomCategory_BorgTechnology" was read "Open menu_room
 -- category_borg technology" (2026-10-14): a category is named alone.
@@ -1356,6 +1416,14 @@ local function track_unfocused_window()
             end
             if found then index = found break end
         end
+        -- The battle wheel's segments are this list, not game focus (Casey's
+        -- play, 2026-11-28: the wheel opened on Initiate Repairs though he
+        -- chose Offensive Actions each time): the segment chosen last on
+        -- this page (M.ring_start), noted on Enter below.
+        pcall(function()
+            local labels = M.virtual_ring_labels(first, buttons)
+            if labels then index = M.ring_start(labels) end
+        end)
         virtual = { window = first, buttons = buttons, index = index }
         -- The pause menu's confirmation and the Q Trials warning: their first
         -- button waits until popups.lua has read the message (it came first,
@@ -1504,6 +1572,13 @@ function M.virtual_enter()
         return
     end
     print("[VoyagerAccess] enter: window button " .. virtual.buttons[virtual.index] .. "\n")
+    pcall(function()
+        local labels = M.virtual_ring_labels(virtual.window, virtual.buttons)
+        if labels and not virtual.buttons[virtual.index]:find("BackButton", 1, true) then
+            local kept = M.ring_note(labels, virtual.index)
+            print("[VoyagerAccess] radial: battle choice " .. (kept and "kept: " or "not kept (name not unique): ") .. tostring(labels[virtual.index]) .. "\n")
+        end
+    end)
     local bpath = virtual.buttons[virtual.index]
     local okb, before = pcall(label_for, b, bpath)
     confirm_order(b, bpath, okb and before or nil)
@@ -3722,6 +3797,77 @@ end
 
 -- Backspace: return focus to the button Enter was last pressed on. The game
 -- has no keyboard Back of its own (Escape does not close the save panel).
+-- Backspace in a room window with nothing smaller to back out of closes it,
+-- as Escape does: it said "Nothing to go back to" in the Engineering Office
+-- (Casey's play, 2026-11-28; his choice that Backspace closes it too). The
+-- window's back action, which the Escape path already uses for a window
+-- with nothing to focus; the view is said by help.lua when it closes.
+-- The Overview (N's Overview, its only button CLOSE) too: Backspace on its
+-- Warp Core tab said "Nothing to go back to" (Casey's play, 2026-11-28).
+-- Not event or decision windows: a back action there could skip a choice
+-- the game's own Escape refuses.
+-- A window other than the ones Backspace may close, or a conversation, is in
+-- front: Backspace closes nothing (reviews, 2026-11-28: a confirmation or
+-- decision over a room window let Backspace close the room behind it).
+-- Matched against the window's own name (the path's last part): the pause
+-- menu's "Are you sure?" (WBP_PauseMenu_Confirms_C, inside the pause menu's
+-- path) matched "WBP_PauseMenu_C" anywhere in the path and counted as
+-- closable (Fable re-review, 2026-11-28). Passing notifications and a
+-- tutorial still fading out take no keys and do not count.
+local BACK_CLOSES = { "^WBP_RoomManagementV2_C", "^WBP_OverviewInfoWidget_C", "^WBP_PauseMenu_C_%d",
+    "^WBP_PoiEventWidget_C", "RoomPrompt", "DetailView", "Toast", "SingleNotification", "^WBP_MainEngineeringModule_C" }
+local function other_window_up()
+    local okd, d = pcall(function() return require("dialogue").active() end)
+    if okd and d then return true end
+    local okw, list = pcall(function() return require("popups").open_windows() end)
+    local closing = nil
+    pcall(function() closing = require("popups").closing_tutorial end)
+    for _, wp in ipairs(okw and list or {}) do
+        local own = wp:match("([^%.:]+)$") or wp
+        local ours = closing and (wp == closing or own:find("WBP_TUT_", 1, true) or own:find("TutorialInfoWidget", 1, true))
+        for _, k in ipairs(BACK_CLOSES) do
+            if ours then break end
+            if own:find(k) then ours = true end
+        end
+        if not ours then return true end
+    end
+    return false
+end
+
+function M.close_room_window()
+    if other_window_up() then return false end
+    -- The pause menu, over everything: its Resume, as Escape does, and the
+    -- view after it (Backspace said "Nothing to go back to", Casey's play,
+    -- 2026-11-28). Only with focus on one of its own buttons: under its
+    -- Settings or Audio window the menu is still shown, and Resume there
+    -- would close more than one step.
+    local here = M.current_path and M.current_path() or nil
+    local on_pause = type(here) == "string" and here:find("WBP_PauseMenu_C_%d+%.WidgetTree_%d+%.[%w_]+$") ~= nil
+    for _, m in ipairs(on_pause and FindAllOf("WBP_PauseMenu_C") or {}) do
+        local okr, b = pcall(function()
+            if m:IsValid() and m:GetFullName():find(" /Engine/Transient.", 1, true) and require("screen").shown(m) then return m.ResumeButton end
+        end)
+        if okr and b and b:IsValid() then
+            click(b)
+            print("[VoyagerAccess] back: pause menu resumed\n")
+            pcall(M.view_after_pause)
+            return true
+        end
+    end
+    local classes = {}
+    if require("rooms").window_open() then classes[#classes + 1] = "WBP_RoomManagementV2_C" end
+    classes[#classes + 1] = "WBP_OverviewInfoWidget_C"
+    for _, cls in ipairs(classes) do
+        for _, w in ipairs(FindAllOf(cls) or {}) do
+            if w:IsValid() and require("screen").shown(w) and pcall(function() w:CallBackAction() end) then
+                print("[VoyagerAccess] back: " .. cls .. " closed\n")
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function go_back()
     crumb.at("key: backspace")
     if require("qtrials").back(current) then return end
@@ -3859,6 +4005,7 @@ local function go_back()
         print("[VoyagerAccess] back: radial up one level\n")
         return
     end
+    if M.close_room_window() then return end
     speech.say("Nothing to go back to", true)
 end
 

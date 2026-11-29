@@ -49,6 +49,20 @@ local function part(name, fn)
     end
 end
 
+-- The warp core's integrity, laid out as the hull line: "Warp core
+-- integrity 120, max 160, plus 8 per cycle", the repair only while it is
+-- below full. The game gives no notice when the repair ends, so C always
+-- lists it (Casey, 2026-11-28). nil without figures.
+function M.warp_core_line(now, top, rate)
+    if type(now) ~= "number" or type(top) ~= "number" or top <= 0 then return nil end
+    local function fig(x) return tostring(math.floor(x + 0.5)) end
+    local t = "Warp core integrity " .. fig(now) .. ", max " .. fig(top)
+    if now < top and type(rate) == "number" and rate > 0 then
+        t = t .. ", plus " .. (math.abs(rate - math.floor(rate + 0.5)) < 0.05 and fig(rate) or string.format("%.1f", rate)) .. " per cycle"
+    end
+    return t
+end
+
 -- The status lines, each one item (resources, crew, fuel, energy, morale).
 local function lines()
     ids = {}
@@ -116,6 +130,16 @@ local function lines()
         end)
         if ok and text ~= "Hull " then parts[#parts + 1] = text; ids[#parts] = "Hull" end
     end
+    -- Only with the ship's header shown (the hull above): without the
+    -- resource bar C opened a one-item list of this line and took the arrows
+    -- (GPT review, 2026-11-28).
+    part("warp core", function()
+        if not (okh and hull) then return end
+        local cm = FindFirstOf("STVConstructionManager")
+        if not (cm and cm:IsValid()) then return end
+        local w = M.warp_core_line(cm:GetWarpCoreIntegrity(), cm:GetMaxWarpCoreIntegrity(), cm:GetWarpCoreIntegrityRepairPerCycle())
+        if w then parts[#parts + 1] = w; ids[#parts] = "WarpCoreIntegrity" end
+    end)
     -- Sector Threat, a bar in the header beside the hull (WBP_ThreatLevel:
     -- Current and max, both 0 in the first sector; found from the game's
     -- widget list, 2026-10-15).

@@ -28,6 +28,7 @@ package.preload["speech"] = function() return { say = function() end } end
 package.preload["screen"] = function() return {} end
 package.preload["popups"] = function() return {} end
 package.preload["crumb"] = function() return { at = function() end } end
+ExecuteInGameThreadWithDelay = function() end
 ''')
         self.q = self.lua.execute(QUEST.read_text(encoding="utf-8"))
         self.mk = self.lua.eval("function(name, g) return { { name = name, goals = { g } } } end")
@@ -44,6 +45,109 @@ package.preload["crumb"] = function() return { at = function() end } end
         self.assertNotIn("Done:", said)
         self.assertIn("On hold: Wait until the crew completes", said)
 
+
+    def test_answered_call_is_not_said_as_done(self):
+        # Casey, 2026-11-28: after the call ended, "Done: Accept COMMS
+        # request" sounded like the request was still waiting. The new
+        # objective is said alone, in every language the game ships
+        # (ST_Questline_SharedStrings FormatQuestTrackerAnswerCall).
+        nxt = "Develop a formula for the Sporocystian Toxin in the SCIENCE LABORATORY."
+        for call in ("Accept COMMS request.", "COMMS-Anfrage annehmen",
+                     "Odbierz połączenie przychodzące.", "接听通讯请求。"):
+            said = self.q.changes(self.mk("Cold Fire", call), self.mk("Cold Fire", nxt))
+            self.assertEqual(said, "Objective: Cold Fire: " + nxt, call)
+
+    def test_any_wording_of_the_call_goal_after_a_call(self):
+        # Casey's play, 2026-11-28: "Accept the COMMS request to start Kes and
+        # Tanis's conversation." is one of about 30 wordings, unmatched by
+        # text in most languages. Right after a call's conversation ends
+        # (quest.after_call), the goal that went is not said as Done.
+        kes = "Accept the COMMS request to start Kes and Tanis's conversation."
+        nxt = "Follow Tanis to the Array."
+        self.lua.execute("package.loaded['quest_test_call'] = true")
+        self.q.after_call = self.lua.eval("function() return true end")
+        said = self.q.changes(self.mk("Cold Fire", kes), self.mk("Cold Fire", nxt))
+        self.assertEqual(said, "Objective: Cold Fire: " + nxt)
+
+    def test_same_goal_without_a_call_is_done(self):
+        # Negative twin: no call just ended, so it is said as usual.
+        kes = "Accept the COMMS request to start Kes and Tanis's conversation."
+        self.q.after_call = self.lua.eval("function() return false end")
+        said = self.q.changes(self.mk("Cold Fire", kes), self.mk("Cold Fire", "Follow Tanis to the Array."))
+        self.assertTrue(said.startswith("Done: Accept the COMMS request"), said)
+
+    # Reviews (Fable, GPT), 2026-11-28.
+    def test_call_with_a_second_goal_done_keeps_that_one(self):
+        # A call goal and a hull goal in separate missions end in one update:
+        # only the call's goal is left out.
+        self.q.after_call = self.lua.eval("function() return true end")
+        old = self.lua.eval("""function(a, b) return {
+            { name = 'Cold Fire', goals = { a } }, { name = 'Hull Integrity Low', goals = { b } } } end""")(
+            "Accept the COMMS request to start Kes and Tanis's conversation.", "Repair HULL to above 50%.")
+        new = self.lua.eval("""function(c, d) return {
+            { name = 'Cold Fire', goals = { c } }, { name = 'Hull Integrity Low', goals = { d } } } end""")(
+            "Follow Tanis.", "Report to Main Engineering.")
+        said = self.q.changes(old, new)
+        self.assertIn("Done: Repair HULL to above 50%", said)
+        self.assertNotIn("Kes and Tanis", said)
+
+    def test_only_the_call_goal_gone_is_silent_not_a_full_reread(self):
+        # With nothing else changed, the change is "" (say nothing), not nil,
+        # which the caller takes as "read the whole tracker again".
+        self.q.after_call = self.lua.eval("function() return true end")
+        old = self.lua.eval("function(a, b) return { { name = 'Cold Fire', goals = { a, b } } } end")(
+            "Accept COMMS request.", "Follow Tanis.")
+        new = self.mk("Cold Fire", "Follow Tanis.")
+        self.assertEqual(self.q.changes(old, new), "")
+
+    def test_old_call_does_not_silence_a_later_conversation(self):
+        # A call whose conversation ended with no goal change: minutes later
+        # another conversation's goal is said as usual.
+        self.lua.execute("""
+            package.loaded['dialogue'] = { seen_at = 0 }
+            local c = os.clock
+            CLOCK = 100
+            os.clock = function() return CLOCK end
+        """)
+        self.q.call_answered()
+        self.lua.execute("package.loaded['dialogue'].seen_at = 101; CLOCK = 102")
+        self.assertTrue(self.q.after_call())
+        self.lua.execute("CLOCK = 110")
+        self.assertFalse(self.q.after_call())
+        self.lua.execute("package.loaded['dialogue'].seen_at = 700; CLOCK = 701")
+        self.assertFalse(self.q.after_call())
+
+    def test_marker_clears_itself_without_a_tracker_change(self):
+        # Fable re-review: only after_call cleared the marker, and nothing
+        # calls it between tracker changes, so a conversation minutes later
+        # still looked like the call's. call_answered now watches for the
+        # call's conversation to end.
+        self.lua.execute("""
+            package.loaded['dialogue'] = { seen_at = 0, active = function() return DLG_UP end }
+            CLOCK = 100
+            os.clock = function() return CLOCK end
+            DLG_UP = false
+            LATER = {}
+            ExecuteInGameThreadWithDelay = function(ms, fn) LATER[#LATER + 1] = fn end
+            function run_later()
+                local list = LATER
+                LATER = {}
+                for _, fn in ipairs(list) do fn() end
+            end
+        """)
+        self.q.call_answered()
+        self.lua.execute("DLG_UP = true; package.loaded['dialogue'].seen_at = 101; CLOCK = 101; run_later()")
+        self.lua.execute("DLG_UP = false; CLOCK = 105; run_later()")
+        # Minutes later another conversation ends; its goal is said.
+        self.lua.execute("package.loaded['dialogue'].seen_at = 400; CLOCK = 401")
+        self.assertFalse(self.q.after_call())
+
+    def test_answered_call_with_another_goal_done_keeps_that_one(self):
+        old = self.lua.eval("function(a, b) return { { name = 'Cold Fire', goals = { a, b } } } end")(
+            "Accept COMMS request.", B)
+        said = self.q.changes(old, self.mk("Cold Fire", A))
+        self.assertTrue(said.startswith("Done: " + B[:-1]), said)
+        self.assertNotIn("COMMS", said)
 
     def test_goal_back_after_real_progress_is_still_done(self):
         # "Accept COMMS request" done, research added; minutes later the

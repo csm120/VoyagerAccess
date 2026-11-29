@@ -1187,6 +1187,40 @@ local function hull_step(pct)
     for i, t in ipairs(HULL_STEPS) do if pct <= t then step = i end end
     return step
 end
+-- A side's shield falling to half (Casey, 2026-11-28: "just 50%", both
+-- ships): from above 50 percent to 50 or below, but not to zero, which the
+-- shield-down lines say. Said again only after it recharged above half.
+function M.shield_half(was, now)
+    if type(was) ~= "number" or type(now) ~= "number" then return false end
+    return was > 50 and now <= 50 and now > 0
+end
+-- A shield widget's percent (WBP_SHIELDS_LR and _UD). Its shieldValue is
+-- already the fraction full: read live in Casey's battle, 2026-11-28, bow
+-- 0.49 with the side's text 27 of a full 55, MaxShield 1200 on another
+-- scale (dividing by it said nothing at all). nil when not a fraction.
+function M.shield_pct_of(v)
+    if type(v) ~= "number" or v < 0 or v > 1.0001 then return nil end
+    return math.floor(v * 100 + 0.5)
+end
+local function shield_frac(sw)
+    local ok, v = pcall(function() return sw.shieldValue end)
+    if ok and M.shield_pct_of(v) then return v end
+    return nil
+end
+-- One side's watch (st, kept per side): true once when the fraction falls
+-- to half or below, not to zero. On the fraction itself, not a rounded
+-- percent (GPT review: 50.4% rounded to 50 fired early and the real
+-- crossing was silent); re-armed only above 60%, so a side hovering near half
+-- is said once (Fable review, 2026-11-28). An unreadable tick keeps the state.
+function M.shield_watch(st, frac)
+    if type(frac) ~= "number" then return false end
+    if st.armed == nil then st.armed = frac > 0.5 return false end
+    if frac > 0.6 then st.armed = true end
+    if frac <= 0 then st.armed = false return false end
+    if st.armed and frac <= 0.5 then st.armed = false return true end
+    return false
+end
+
 local function milestones_poll(w)
     if not w then return end
     local WORD = { Front = "bow", Back = "aft", Left = "port", Right = "starboard" }
@@ -1207,15 +1241,38 @@ local function milestones_poll(w)
             cur, max = tonumber(cur), tonumber(max)
             if name == "" or not (cur and max and max > 0) then return end
             local pct = math.floor(cur * 100 / max + 0.5)
-            local shields = {}
+            local shields, spct = {}, {}
             for side in pairs(WORD) do
                 local okw, sw = pcall(function() return view["Shield_" .. side] end)
                 shields[side] = okw and sw and sw:IsValid() and tonumber((plain(text_of(sw.TXT_SHIELD)):gsub(",", ""))) or nil
+                spct[side] = okw and sw and sw:IsValid() and shield_frac(sw) or nil
             end
             local t = tracked[key]
             if not t or t.id ~= id then
-                tracked[key] = { id = id, name = name, step = hull_step(pct), shields = shields }
+                local watch = {}
+                for side, f in pairs(spct) do watch[side] = {} M.shield_watch(watch[side], f) end
+                tracked[key] = { id = id, name = name, step = hull_step(pct), shields = shields, spct = spct, watch = watch }
                 return
+            end
+            t.watch = t.watch or {}
+            t.spct = t.spct or {}
+            for side, now in pairs(spct) do
+                -- Every fall in the log (not said): the half line stayed
+                -- silent in Casey's battle, 2026-11-28, with the front
+                -- shield going down, and how the values move is not known.
+                local was = t.spct[side]
+                if was and now < was then
+                    print(string.format("[VoyagerAccess] combat: shield %s %s %.3f to %.3f\n", name, WORD[side], was, now))
+                end
+                t.watch[side] = t.watch[side] or {}
+                if M.shield_watch(t.watch[side], now) then
+                    local p = math.floor(now * 100 + 0.5)
+                    print("[VoyagerAccess] combat: milestone " .. name .. " " .. WORD[side] .. " shield " .. p .. "%\n")
+                    -- tr.word: bow | aft | port | starboard
+                    speech.say(name .. ", " .. require("tr").fill("{s} shield {s}", require("tr").word(WORD[side]), p .. "%"), false)
+                end
+                -- A side unread this tick keeps its last value.
+                t.spct[side] = now
             end
             local step = hull_step(pct)
             if step > t.step then

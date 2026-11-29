@@ -1470,6 +1470,10 @@ local function energy_loss(_, path)
     -- 2026-10-23). Its real line breaks are used instead, from the raw text:
     -- each line is a sentence.
     local t = ordered_texts(w, function(name, s, raw)
+        -- The deck row's label, in any language: marked so the loop below
+        -- knows it (Spanish "Cubierta" was read as "Cubierta. 0. 5.", GPT
+        -- review, 2026-11-28).
+        if name == "DeckLabel" then return "\1" .. s end
         if name == "EnergyLossReason" then
             if type(raw) ~= "string" or not raw:find("\n", 1, true) then
                 -- No line break to go by: the old rule, in English only,
@@ -1514,19 +1518,23 @@ local function energy_loss(_, path)
     local i = 1
     while i <= #t do
         local a, label, b = t[i], t[i + 1], t[i + 2]
-        if a and label and b and a:match("^%-?%d+$") and b:match("^%-?%d+$") and not label:match("^%-?%d+$") then
+        -- Not a deck label (its "\1" mark must never be spoken; Fable
+        -- re-review, 2026-11-28).
+        if a and label and b and a:match("^%-?%d+$") and b:match("^%-?%d+$") and not label:match("^%-?%d+$")
+            and label:sub(1, 1) ~= "\1" then
             local l = label:sub(1, 1):upper() .. label:sub(2)
             -- "max. activatable " is the first line of "Max. activatable
             -- warp core tier"; the rest is drawn, not text.
             l = l:gsub("activatable%s*$", "activatable warp core tier")
             rows[#rows + 1] = string.format("%s %s, was %s", l, b, a)
             i = i + 3
-        elseif t[i] == "Deck" then
+        elseif t[i] == "Deck" or t[i]:sub(1, 1) == "\1" then
             -- The deck number is a digit per box: "Deck. 0. 5".
+            local label = t[i]:sub(1, 1) == "\1" and t[i]:sub(2) or "Deck"
             local digits = ""
             i = i + 1
             while t[i] and t[i]:match("^%d$") do digits, i = digits .. t[i], i + 1 end
-            out[#out + 1] = "Deck " .. (tonumber(digits) or digits)
+            out[#out + 1] = label .. " " .. (tonumber(digits) or digits)
             if t[i] and not t[i]:match("^%-?%d+$") then
                 out[#out] = out[#out] .. ": " .. t[i]
                 i = i + 1
@@ -2094,6 +2102,11 @@ local LAYOUTS = { WBP_SandboxSectorResult_C = sandbox_result, WBP_LeaveSector_C 
     WBP_MultipleChoiceWidget_C = multiple_choice,
     WBP_AwayMissionDetailView_C = away_detail, WBP_BattleResultLCARS_C = battle_result,
     WBP_EnergyLossInfoWidget_C = energy_loss, WBP_ResearchInfoWidget_C = research_info,
+    -- The crew loss warning after a battle is built from the same deck rows
+    -- (WBP_EnergyLossReportByDeckWidget, RoomsLost), and the plain reading
+    -- said only "Warning. Deactivated rooms", never which (Casey's play,
+    -- 2026-11-28). Not yet heard with this reader.
+    WBP_CrewLossInfoWidget_C = energy_loss,
     -- Read with the report above, which includes it.
     WBP_ResearchReport_C = function()
         if shown_widget("WBP_ResearchInfoWidget_C") then return "" end
@@ -2207,20 +2220,34 @@ function M.last_raw(path)
 end
 
 -- All on-screen text inside the widget at path, in reading order.
-function M.text_under(path)
-    return M.text_from(parts_under(path), path)
+-- mode "announce": the reading as a window opens (read_window); R and the
+-- other readers get the whole text.
+function M.text_under(path, mode)
+    return M.text_from(parts_under(path), path, mode)
 end
 
 -- The text of a window from its parts (parts_under), in reading order.
-function M.text_from(parts, path)
+function M.text_from(parts, path, mode)
     -- The class, not the name: inside the HUD the window is just named
     -- "POIDetailView".
     local w = StaticFindObject(path)
     local cls = (w and w:IsValid()) and w:GetClass():GetFName():ToString() or nil
     if cls and LAYOUTS[cls] then return LAYOUTS[cls](parts, path) end
+    -- The order wheel keeps repeats: two systems share a name ("Weapons"
+    -- bow and aft) and can share a figure, and "Engines. 19. 50." dropped
+    -- the second Weapons (Casey's play, Array battle, 2026-11-28).
+    local ring = cls == "WBP_RadialMenu_C"
+    -- In battle only the page's name ("HELM", "OFFENSE"): the whole page
+    -- read as one line came before the segment focus is on, and the arrows
+    -- read each segment anyway (Casey's play, 2026-11-28). Only as the
+    -- wheel opens: R reads the whole page (GPT review, 2026-11-28).
+    if ring and mode == "announce" and parts[1] then
+        local okc, up = pcall(function() return require("combat").screen_up() end)
+        if okc and up then return parts[1].text end
+    end
     local out, seen = {}, {}
     for _, p in ipairs(parts) do
-        if not seen[p.text] then
+        if ring or not seen[p.text] then
             seen[p.text] = true
             out[#out + 1] = p.text
         end
@@ -2601,7 +2628,7 @@ local settle = {}      -- kept for the close path below
 -- Reads one window. reread: the game says what it shows has changed.
 local function read_window(p, reread)
     crumb.at("popups: read " .. p)
-    local text = M.text_under(p)
+    local text = M.text_under(p, "announce")
     -- The start warning a slot's Enter raises is closed by focus.lua
     -- at once; reading it first was only noise (2026-10-14).
     local quiet = p:find("FewerHeroesConfirmWidget", 1, true)

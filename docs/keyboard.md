@@ -19,7 +19,8 @@ follows them.
    Down are hard to find on laptops).
 4. Enter does the selected thing. Where a thing has more than one action,
    Enter opens a short list of its actions instead.
-5. Backspace goes back, or closes a list the mod opened. Escape is the
+5. Backspace goes back, or closes a list the mod opened, or, with nothing
+   else to go back from, closes a room window as Escape does. Escape is the
    game's: it opens the pause menu where the game does. If a list the mod
    opened is up, Escape closes it too, and the pause menu stays (Casey,
    2026-10-23: the mod no longer clicks it away).

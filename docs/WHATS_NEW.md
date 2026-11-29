@@ -2,6 +2,20 @@
 
 ## Saturday November 28th 2026
 
+Version 0.4.7
+
+- Changed: when a call ends, the objective update gives just the new objective. It used to start with "Done: Accept COMMS request", which sounded as if the call were still waiting.
+- New: Backspace closes a room window or the Overview, the way Escape does, when there's nothing smaller to go back from. On the pause menu it resumes the game. Nothing changes when a window or a choice is open in front of them.
+- New: in battle, each page of the order wheel opens on the option you chose last there, so Offensive Actions is one Enter away once you've used it. A page now starts with just its name, like "HELM", then the option you're on; R still reads the whole page.
+- Fixed: the order wheel's first line left out a name or number it had already said, so the second Weapons system came out as "Engines. 19. 50." with no name.
+- New: each side's shield is announced when it falls to half, for both ships, like "Vidiian, port shield 48%". The hull already had its milestones; until now a shield was only announced once it was down.
+- New: C lists the warp core's integrity after the hull, like "Warp core integrity 110, max 200, plus 7 per cycle". The game gives no message when the repair is done, and C now tells you. Main Engineering's Warp Core tab says the same on the running tier.
+- New: a technology you can't afford yet says what's short, like "Missing resources: research points, 52 of 130; tritanium, 18 of 50", where the game shows the missing cost in red.
+- Fixed: the Crew Loss warning after a battle named no rooms, only "Warning. Deactivated rooms". It now reads the decks and rooms like the Energy Loss Report.
+- Fixed: arriving at a point whose event is a battle no longer says "The event did not start. Set course to another point and back to start it."
+
+## Saturday November 28th 2026
+
 Version 0.4.6
 
 - Changed: when one of Voyager's own systems is knocked out, you hear one line, like "Voyager, Engines, aft disabled", which names the side. The game's own "Subsystem Destroyed" message for it isn't read as well any more, even when the game shows it late after a pause.

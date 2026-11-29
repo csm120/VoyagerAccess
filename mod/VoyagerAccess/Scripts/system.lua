@@ -837,6 +837,20 @@ local function event_open(path) return event_in_state(path, 6) or event_in_state
 -- when the game says something changed (a window read or closed, a
 -- transition finished), not in a loop; each look waits 1.5 s once,
 -- because the game opens a held-back event within that second.
+-- The look's decision, from what it saw: "battle" and "busy" (look again
+-- later), "quiet" or "say" (the line below).
+-- A battle on arrival holds the look: at the Array a Sensor Alert came
+-- first, then the battle setup, whose screen is not one of popups' windows,
+-- with the event still Activatable, and "did not start" was said (Casey's
+-- play, 2026-11-28). After the battle the windows closing look again, and
+-- an event still waiting then is said.
+function M.waiting_verdict(s)
+    if s.battle then return "battle" end
+    if s.busy then return "busy" end
+    if s.opened or not (s.was_busy and s.waiting) then return "quiet" end
+    return "say"
+end
+
 local function look_waiting()
     local w = waiting
     if not w then return end
@@ -845,6 +859,12 @@ local function look_waiting()
     ExecuteInGameThreadWithDelay(1500, function()
         if waiting ~= w or w.token ~= mine then return end
         pcall(function()
+            local okb, battle = pcall(function() return require("combat").screen_up() end)
+            if okb and battle and M.waiting_verdict({ battle = true }) == "battle" then
+                w.busy = true
+                print("[VoyagerAccess] course: a battle at " .. w.name .. ", the waiting event is looked at after it\n")
+                return
+            end
             if busy_now() then
                 w.busy = true
                 -- The point's own event open (its arrival conversation): it
@@ -860,7 +880,7 @@ local function look_waiting()
             -- Only after a window that was really up: Friendship One's Class O
             -- planet keeps a waiting event that its scan starts (VM,
             -- 2026-10-21).
-            if w.opened or not (w.busy and event_waiting(w.path)) then return end
+            if M.waiting_verdict({ opened = w.opened, was_busy = w.busy, waiting = w.busy and event_waiting(w.path) }) ~= "say" then return end
             print("[VoyagerAccess] course: event waiting at " .. w.name .. " did not open\n")
             speech.say("The event at " .. w.name .. " did not start. Set course to another point and back to start it.", false)
         end)
