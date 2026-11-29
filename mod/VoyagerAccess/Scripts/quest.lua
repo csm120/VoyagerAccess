@@ -183,8 +183,8 @@ local function shape(s) return (bare(s):gsub("[%+%-]?%d[%d,%.]*", "#")) end
 local recent_done = {}
 
 -- The tracker's "Accept COMMS request" goal in every language the game
--- ships (ST_Questline_SharedStrings FormatQuestTrackerAnswerCall, from the
--- offline reader, 2026-11-28). The player has just answered that call, so
+-- ships (ST_Questline_SharedStrings FormatQuestTrackerAnswerCall, in the
+-- game's language files, 2026-11-28). The player has just answered that call, so
 -- "Done: Accept COMMS request" after it sounded like the request was still
 -- waiting (Casey, 2026-11-28); the next objective is said alone.
 local ANSWER_CALL = {}
@@ -320,7 +320,7 @@ function M.changes(old, new)
                 recent_done[bare(g)] = now
                 -- The game's word COMMS stays in most English, German, French
                 -- and Polish wordings; Spanish, Japanese, Russian and Chinese
-                -- drop it (offline reader, 2026-11-28).
+                -- drop it (the game's language files, 2026-11-28).
                 local call_goal = ANSWER_CALL[call_key(bare(g))] or (quiet and (one or g:find("COMMS", 1, true) ~= nil))
                 -- Its own full stop goes: two goals were joined as
                 -- "conversation.. Repair" (review test, 2026-11-28).
