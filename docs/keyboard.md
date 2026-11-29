@@ -20,7 +20,8 @@ follows them.
 4. Enter does the selected thing. Where a thing has more than one action,
    Enter opens a short list of its actions instead.
 5. Backspace goes back, or closes a list the mod opened, or, with nothing
-   else to go back from, closes a room window as Escape does. Escape is the
+   else to go back from, closes a room window or the Overview as Escape
+   does; on the pause menu it resumes the game. Escape is the
    game's: it opens the pause menu where the game does. If a list the mod
    opened is up, Escape closes it too, and the pause menu stays (Casey,
    2026-10-23: the mod no longer clicks it away).
@@ -98,7 +99,12 @@ follows them.
    Office, on, Deck 5, 14 of 35"), opening on the room you are on; Up, Down, Home, End, Enter selects
    the room, Backspace or J closes the list (J is unbound in
    IMC_ShipManagement), and Page Up, Page Down, Left or Right close it
-   and move in the ship view from the room the list is on. A ruined room opens an action ring (radial menu):
+   and move in the ship view from the room the list is on. Shift+J lists only
+   the rooms that need repair (damaged, ruined, or under repair, paused or
+   not), damaged rooms first, then repairs under way, ruined rooms last,
+   opening at its top,
+   with the same keys; Shift+J or Backspace closes it, and with none
+   it says "No rooms need repair". A ruined room opens an action ring (radial menu):
    its centre is read, Up and Down move through its segments, Enter does
    the focused one, Escape closes it. Empty building space opens the
    construction ring; a room in it says how many spaces wide it is and

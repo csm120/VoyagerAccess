@@ -35,8 +35,14 @@ local function save()
     f:close()
 end
 
+-- While true, no hint is given or counted: text built only to be kept, not
+-- said (the room lists' items; Fable review, 2026-11-29, the J and Shift+J
+-- lists used up "Enter finishes it" for rooms never arrowed to).
+M.quiet = false
+
 -- True while hint key may still be said; counts this use.
 function M.fresh(key)
+    if M.quiet then return false end
     local ok, yes = pcall(function()
         load()
         local n = counts[key] or 0

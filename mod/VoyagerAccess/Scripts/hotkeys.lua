@@ -44,6 +44,7 @@ local GROUPS = {
         "Left and Right: move along the deck. Home and End: the ends of the deck",
         "Enter: open the room. On empty building space, the construction ring",
         "J: list of the ship's rooms with deck and state. Enter selects one, J or Backspace closes it",
+        "Shift+J: list of the rooms that need repair: damaged, ruined or under repair. Enter selects one, Shift+J or Backspace closes it",
         "I twice: the room's details as a list, as the game shows them when pointing at the room: level, energy, crew, and what E does and costs. Backspace closes it",
         "In a room window: Up and Down move between buttons, Left and Right switch tabs, Escape closes it",
         "In a ring of actions: Up and Down move, Enter picks, Escape closes it",

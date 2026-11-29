@@ -53,6 +53,18 @@ end
 -- integrity 120, max 160, plus 8 per cycle", the repair only while it is
 -- below full. The game gives no notice when the repair ends, so C always
 -- lists it (Casey, 2026-11-28). nil without figures.
+-- The hull's reasons, each { name, n } with n signed. One reason worth the
+-- whole change is said by name only: "plus 6 per cycle: repairs plus 6"
+-- said the 6 twice (Casey's play, 2026-11-29).
+function M.hull_why(why, total)
+    if #why == 1 and why[1].n == total then return why[1].name end
+    local out = {}
+    for _, w in ipairs(why) do
+        out[#out + 1] = w.name .. (w.n > 0 and (" plus " .. w.n) or (" minus " .. -w.n))
+    end
+    return table.concat(out, ", ")
+end
+
 function M.warp_core_line(now, top, rate)
     if type(now) ~= "number" or type(top) ~= "number" or top <= 0 then return nil end
     local function fig(x) return tostring(math.floor(x + 0.5)) end
@@ -107,8 +119,7 @@ local function lines()
                 local why = {}
                 local function add(name, n, sign)
                     n = math.floor((tonumber(n) or 0) * sign + 0.5)
-                    if n > 0 then why[#why + 1] = name .. " plus " .. n
-                    elseif n < 0 then why[#why + 1] = name .. " minus " .. -n end
+                    if n ~= 0 then why[#why + 1] = { name = name, n = n } end
                 end
                 -- A working deflector deflects the same amount ("minus 15,
                 -- deflected plus 15" once repaired), so only the rest counts.
@@ -118,7 +129,9 @@ local function lines()
                 add("repairs", rp.HullRepair, 1)
                 add("rooms", rm.RoomHullChange, 1)
                 add(require("tr").word("Q"), am.AmusementHullChange, 1)
-                if #why > 0 then t = t .. ": " .. table.concat(why, ", ") end
+                -- The shown change as a signed number ("+6", "-12").
+                local total = tonumber((change:match("^([%+%-]%d+)") or ""):gsub("^%+", ""), 10)
+                if #why > 0 then t = t .. ": " .. M.hull_why(why, total) end
                 -- Which state the Main Deflector is in (Damaged on deck 14,
                 -- VM, 2026-10-17), so you know what to fix.
                 if offline > 0 then

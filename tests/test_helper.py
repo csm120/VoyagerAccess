@@ -183,6 +183,49 @@ class KeyWatcherTests(unittest.TestCase):
         self.kb.state[VK_SHIFT] = DOWN
         self.assertEqual(self.w.poll(), ["shift+enter"])
 
+    def test_shift_j_is_its_own_key(self):
+        # Casey, 2026-11-29: Shift+J lists the rooms that need work.
+        self.kb.state[VK["j"]] = DOWN
+        self.kb.state[VK_SHIFT] = DOWN
+        self.assertEqual(self.w.poll(), ["shift+j"])
+
+    def test_quick_shift_j_released_before_the_poll(self):
+        # GPT review, 2026-11-29: both keys let go between polls gave "j".
+        self.kb.state[VK["j"]] = TAPPED
+        self.kb.state[VK_SHIFT] = TAPPED
+        self.assertEqual(self.w.poll(), ["shift+j"])
+
+    def test_rolled_shift_j_release(self):
+        # Fable re-review: Shift held over earlier polls, then J pressed and
+        # Shift let go within one poll, gave "j".
+        self.kb.state[VK_SHIFT] = DOWN
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK_SHIFT] = 0
+        self.kb.state[VK["j"]] = DOWN
+        self.assertEqual(self.w.poll(), ["shift+j"])
+
+    def test_shift_tap_in_another_program_does_not_join(self):
+        # Shift is read while the game is not in front, so its bit is spent.
+        self.front = False
+        self.kb.state[VK_SHIFT] = TAPPED
+        self.assertEqual(self.w.poll(), [])
+        self.front = True
+        self.kb.state[VK["j"]] = DOWN
+        self.assertEqual(self.w.poll(), ["j"])
+
+    def test_old_shift_tap_does_not_join_a_later_j(self):
+        # Negative twin: Shift tapped a poll earlier (a torpedo in combat)
+        # is not part of a later J.
+        self.kb.state[VK_SHIFT] = TAPPED
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK["j"]] = DOWN
+        self.assertEqual(self.w.poll(), ["j"])
+
+    def test_j_without_shift_stays_j(self):
+        # Negative twin.
+        self.kb.state[VK["j"]] = DOWN
+        self.assertEqual(self.w.poll(), ["j"])
+
     def test_screen_reader_and_ctrl_alt_chords_ignored(self):
         for mod in (VK_INSERT, VK_CAPITAL, VK_CONTROL, VK_MENU):
             self.kb.state = {VK["r"]: DOWN, mod: DOWN}
@@ -318,6 +361,11 @@ class KeyEventsTests(unittest.TestCase):
         names, line = self.ev.key(VK["enter"], True, 10, False)
         self.assertEqual(names, ["shift+enter"])
         self.assertEqual(line, "T Enter down with Shift (mod key: shift+enter)")
+
+    def test_shift_j_with_right_shift(self):
+        self.ev.key(0xA1, True, 0, False)        # Right Shift
+        names, _ = self.ev.key(VK["j"], True, 10, False)
+        self.assertEqual(names, ["shift+j"])
 
     def test_screen_reader_chord_is_logged_but_not_a_mod_key(self):
         self.ev.key(VK_INSERT, True, 0, False)

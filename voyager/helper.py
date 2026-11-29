@@ -276,11 +276,22 @@ class KeyWatcher:
         self.key_state = key_state
         self.game_in_front = game_in_front
         self.held = set()
+        self.shift_was_down = False
 
     def poll(self):
         # F11 too, for Ctrl+F11 (the input log switch), now that the mod's
         # keys always come from here.
         states = {vk: self.key_state(vk) for vk in list(VK.values()) + [VK_F11]}
+        # Shift is read every poll, so its "pressed since the last read" bit
+        # covers this poll only: a quick Shift+J let go between polls gave
+        # "j" (GPT review, 2026-11-29), and an older Shift tap (a torpedo in
+        # combat) must not join a later key.
+        # Down at the last poll counts too: Shift held, then J pressed and
+        # Shift let go within one poll (a rolled release) gave "j" (Fable
+        # re-review, 2026-11-29).
+        shift_state = self.key_state(VK_SHIFT)
+        shift = bool(shift_state & 0x8001) or self.shift_was_down
+        self.shift_was_down = bool(shift_state & 0x8000)
         down = {vk for vk, s in states.items() if s & 0x8000}
         if not self.game_in_front():
             self.held = down
@@ -291,7 +302,7 @@ class KeyWatcher:
         if not new:
             return []
         held = {m for m in CHORD_KEYS if self.key_state(m) & 0x8000}
-        return mod_keys(set(new), held, bool(self.key_state(VK_SHIFT) & 0x8000))
+        return mod_keys(set(new), held, shift)
 
 
 def mod_keys(new, held_modifiers, shift):
@@ -316,7 +327,8 @@ def mod_keys(new, held_modifiers, shift):
     names = []
     for name, vk in VK.items():
         if vk in new:
-            names.append("shift+enter" if name == "enter" and shift else name)
+            # Shift+J: the rooms that need work (Casey, 2026-11-29).
+            names.append("shift+" + name if name in ("enter", "j") and shift else name)
     return names
 
 

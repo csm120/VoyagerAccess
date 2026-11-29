@@ -1,5 +1,14 @@
 # New in Voyager Access
 
+## Sunday November 29th 2026
+
+Version 0.4.8
+
+- New: Shift+J in the ship view lists only the rooms that need repair. Damaged rooms come first, then repairs under way, paused or not, and ruined rooms last. It works like J: Enter goes to the room, where you hear what the repair costs, and Shift+J or Backspace closes it. With nothing to fix it says "No rooms need repair." The game has no list like this, and a sighted player spots damaged rooms on the deck view at a glance.
+- Fixed: the J room list stayed open after V switched to the System Map, so Up and Down kept reading ship rooms over the map. Leaving the ship view now closes it.
+- Fixed: C said the hull's change twice when repairs were the only cause, as in "plus 6 per cycle: repairs plus 6". It now says "plus 6 per cycle: repairs".
+- Changed: F1 in a room window says that Escape or Backspace closes the room.
+
 ## Saturday November 28th 2026
 
 Version 0.4.7

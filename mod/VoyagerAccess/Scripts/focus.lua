@@ -1169,7 +1169,8 @@ end
 function M.dismiss_mod_lists(why)
     local closed = {}
     for _, l in ipairs({ { "whatsnew", "open", "dismiss" }, { "hotkeys", "open", "dismiss" },
-            { "resources", "list_open", "dismiss" }, { "ship", "list_open", "list_dismiss" } }) do
+            { "resources", "list_open", "dismiss" }, { "ship", "list_open", "list_dismiss" },
+            { "view", "nav_open", "nav_dismiss" } }) do
         pcall(function()
             local m = require(l[1])
             if m[l[2]]() then
@@ -4566,6 +4567,11 @@ function M.install()
     keys.on("j", function()
         if ship.list_open() or ship_mode() then ship.list_toggle()
         else speech.say("J lists the rooms in the ship view", true) end
+    end)
+    -- Shift+J: only the rooms that need work (Casey, 2026-11-29).
+    keys.on("shift+j", function()
+        if ship.list_open() or ship_mode() then ship.list_toggle(true)
+        else speech.say("Shift+J lists the rooms that need repair in the ship view", true) end
     end)
     -- Moving in the ship view closes the J list, or the arrows went on
     -- stepping the list from the room it was on (Casey, 2026-10-27). The move

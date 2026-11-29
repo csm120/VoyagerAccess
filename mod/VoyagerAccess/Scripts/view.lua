@@ -56,6 +56,13 @@ function M.toggle()
     b:HandleButtonPressed()
     b:HandleButtonReleased()
     b:HandleButtonClicked()
+    -- The J room list belongs to the ship view: it kept reading rooms over
+    -- the System Map after V (Casey's play, 2026-11-29). Closed quietly,
+    -- as an event window closes it.
+    pcall(function()
+        local ship = require("ship")
+        if ship.list_open() then ship.list_dismiss() end
+    end)
     -- Said at once: the full line waits for the view to settle, about 1.6 s
     -- after the key (VM log, 2026-10-17), and a player found the keys
     -- sluggish (forum, TheRev, 2026-10-17). help.lua then says only what is
@@ -187,8 +194,17 @@ function M.nav_toggle()
         speech.say("Navigation is not available here", true)
         return
     end
+    -- One of the mod's lists at a time: N over the J list left both open,
+    -- and the arrows stayed on the rooms (Fable review, 2026-11-29).
+    pcall(function() require("focus").dismiss_mod_lists("navigation") end)
     nav_items, nav_index = items, 1
     say_nav()
+end
+
+-- Closed without a word when another of the mod's lists, an event window or
+-- a conversation comes up (focus.dismiss_mod_lists).
+function M.nav_dismiss()
+    nav_items = nil
 end
 
 function M.nav_step(dir)
@@ -667,6 +683,19 @@ local function hook_bar(path)
                 print("[VoyagerAccess] view: call check failed: " .. tostring(errc) .. "\n")
             end
             local VIEWS = { [5] = "ship", [9] = "system" }
+            -- Any change away from the ship view closes the room lists, not
+            -- only V (a battle or tutorial switching the view; Fable review,
+            -- 2026-11-29).
+            -- 0 and 1 are None and Unknown, not a view (Fable re-review).
+            if type(target) == "number" and target >= 2 and target ~= 5 then
+                pcall(function()
+                    local ship = require("ship")
+                    if ship.list_open() then
+                        ship.list_dismiss()
+                        print("[VoyagerAccess] view: room list closed, view " .. tostring(target) .. "\n")
+                    end
+                end)
+            end
             require("help").view_check(type(target) == "number" and (VIEWS[target] or "other") or nil)
         end))
     end

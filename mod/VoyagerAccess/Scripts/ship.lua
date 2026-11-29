@@ -880,38 +880,102 @@ local function say_jump()
     speech.say(string.format("%s, %d of %d", text, jump.index, #jump.items), true)
 end
 
-function M.list_toggle()
-    if jump then
+-- Shift+J: only the rooms that need work, damaged, ruined or under repair
+-- (paused repairs too). The game has no such list (the Overview's tabs and
+-- the Bridge give none); a sighted player picks them out of the deck view
+-- (Casey, 2026-11-29).
+-- Which group a room is in: "damaged" (no repair started), "repair" (under
+-- repair, paused or not), "ruined", or nil. From the room button's State
+-- (ESTVRoomState 3 Repairing, 4 Damaged) and its Damaged state parts, not
+-- from room_state: that counts the "Enter finishes it" hint, which the search
+-- used up unsaid (GPT review, 2026-11-29).
+-- Known gap: the demo's room button has no State struct, so a demo repair
+-- under way is not found once its Damaged part is gone.
+function M.work_group(r)
+    local raw = raw_name(r.hull:GetRoomType())
+    if raw == "RuinedRoom" then return "ruined" end
+    if raw == "TurboShaft" or raw == "None" then return nil end
+    local w = r.hull.RoomHullWidget
+    if not (w and w:IsValid()) then return nil end
+    local kind = nil
+    pcall(function() kind = w.State.State end)
+    if kind == 3 then return "repair" end
+    if kind == 4 then return "damaged" end
+    for _, n in ipairs({ "Damaged_NoLifeSupport_State", "Damaged_State" }) do
+        local ok, shown = pcall(function() local x = w[n]; return x and x:IsValid() and x:IsVisible() end)
+        if ok and shown then return "damaged" end
+    end
+    return nil
+end
+function M.needs_work(r) return M.work_group(r) ~= nil end
+
+-- Damaged rooms first, then repairs under way, ruined rooms last, each in
+-- ship order (Casey, 2026-11-29; repairs after damage, GPT review).
+function M.work_order(items)
+    local out = {}
+    for _, g in ipairs({ "damaged", "repair", "ruined" }) do
+        for _, it in ipairs(items) do if it.group == g then out[#out + 1] = it end end
+    end
+    return out
+end
+
+function M.list_toggle(work)
+    local kind = work and "work" or "all"
+    if jump and jump.kind == kind then
         jump = nil
         speech.say("Closed", true)
         return
     end
+    -- J over Shift+J (or the reverse) starts from the room the open list is
+    -- on (Fable review, 2026-11-29).
+    local from = selected
+    if jump then from = jump.items[jump.index] or from end
     local items = {}
-    for _, r in ipairs(rooms()) do
-        local raw = raw_name(r.hull:GetRoomType())
-        -- Empty building space is listed: it is where rooms are built.
-        if raw ~= "RuinedRoom" and raw ~= "TurboShaft" and not r.upper then
-            items[#items + 1] = { deck = r.deck, y = r.y, text = describe(r, "after") }
+    -- The items' text is kept as a fallback, not said (say_jump describes
+    -- the room again), so no hint is used up building it.
+    local hints = require("hints")
+    hints.quiet = true
+    local okb, errb = pcall(function()
+        for _, r in ipairs(rooms()) do
+            local raw = raw_name(r.hull:GetRoomType())
+            -- Empty building space is listed: it is where rooms are built.
+            local listed, group = false, nil
+            if work then
+                group = M.work_group(r)
+                listed = group ~= nil
+            else listed = raw ~= "RuinedRoom" and raw ~= "TurboShaft" end
+            if listed and not r.upper then
+                items[#items + 1] = { deck = r.deck, y = r.y, text = describe(r, "after"), group = group }
+            end
         end
-    end
+    end)
+    hints.quiet = false
+    if not okb then error(errb, 0) end
+    if work then items = M.work_order(items) end
+    -- An open list stays open when the other one would be empty: it closed
+    -- silently, and the next Down moved the ship view (Fable review).
     if #items == 0 then
-        speech.say("No rooms", true)
+        speech.say(work and "No rooms need repair" or "No rooms", true)
         return
     end
     -- The list opens on the room the ship view is on, or the nearest listed
     -- one when that room is left out (a ruined room, a turbolift): it opened
     -- on the first room then (Casey, 2026-10-27: "start from where you are").
     local index = 1
-    if selected then
+    -- Shift+J's list is in order of need, so it opens at its top.
+    if from and not work then
         local best = math.huge
         for i, it in ipairs(items) do
-            local d = math.abs(it.deck - selected.deck) * 1e6 + math.abs(it.y - selected.y)
+            local d = math.abs(it.deck - from.deck) * 1e6 + math.abs(it.y - from.y)
             if d < best then index, best = i, d end
         end
     end
-    -- One of the mod's lists at a time (see resources.say).
+    -- One of the mod's lists at a time: Ctrl+F1 or Ctrl+F12 open under it
+    -- kept the arrows (GPT review, 2026-11-29); C was the only one closed.
+    jump = nil
+    pcall(function() require("focus").dismiss_mod_lists("room list") end)
     require("resources").dismiss()
-    jump = { items = items, index = index }
+    jump = { items = items, index = index, kind = kind }
     require("focus").park_focus()
     say_jump()
 end
