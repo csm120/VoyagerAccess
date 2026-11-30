@@ -156,6 +156,15 @@ function M.research_progress(btn)
     return table.concat(out, ", ")
 end
 
+-- The research bar's words now ("in progress, 74%"), for the tech tree's
+-- opening line; nil when no bar shows.
+function M.research_now()
+    local bar = nav_bar()
+    if not bar then return nil end
+    local ok, s = pcall(function() return M.research_progress(bar.ResearchButton) end)
+    return ok and s or nil
+end
+
 function nav_text(it)
     local text = label(it)
     if it[2] == "ShowShipButton" then
@@ -385,6 +394,7 @@ end
 -- VM, 2026-10-15). Up and Down walk the cards; each step selects the card as
 -- a click does (its own OnButtonClicked event) and reads the details.
 local hero_index = nil
+local hero_steps = 0   -- each hero step, for its details timer
 
 local function heroes_panel()
     for _, w in ipairs(FindAllOf("WBP_Hero_Overview_C") or {}) do
@@ -497,7 +507,19 @@ function M.hero_step(dir, edge)
     name = (name:gsub("^[Rr]ank 0*(%d+), (.+)$", "%2, rank %1"))
     pcall(function() c.w["BndEvt__WBP_Hero_InfoCardButton_Button_K2Node_ComponentBoundEvent_0_OnButtonClickedEvent__DelegateSignature"](c.w) end)
     speech.say(string.format("%s, %d of %d", name ~= "" and name or require("tr").word("Hero"), hero_index, #cards), true)
+    -- An undiscovered hero's card ("?, Undiscovered") has details that say
+    -- nothing ("Healthy. Location: No position assigned. Combat Ability:
+    -- None.", Casey's play, 2026-11-29): its name and place only.
+    if name:find("^%?") then return true end
+    -- Only while this hero is still the one chosen: the next arrow within
+    -- 250 ms read the new hero's details from this timer (GPT review,
+    -- 2026-11-29), an undiscovered one's too.
+    -- A count, not the index: Down then Up within 250 ms comes back to
+    -- the same index (Fable re-review).
+    hero_steps = (hero_steps or 0) + 1
+    local mine = hero_steps
     ExecuteInGameThreadWithDelay(250, function()
+        if hero_steps ~= mine then return end
         pcall(function() speech.say(hero_details(), false) end)
     end)
     return true

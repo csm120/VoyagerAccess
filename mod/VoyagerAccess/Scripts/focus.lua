@@ -731,8 +731,13 @@ function M.radial_focus(b, path)
                 -- will follow: every blocked choice was said twice with two
                 -- reasons, "Technologie fehlt" (the mod's) then "Fehlende
                 -- Technologie" (the centre's; firefly82's review, 2026-10-23).
+                -- The technology to research goes with it, so it still comes
+                -- after the game's reason ("Bio Laboratory. Research Bio
+                -- Laboratory, Science" came first; Fable review, 2026-11-29).
+                local research = ring.tech and require("tr").fill("Research {s}", ring.tech) or nil
                 if not hovered and not keep_why and ring_hooked and ring.why and not ring.why:find("^Missing resources") then
                     text = text:gsub("%s*" .. ring.why:gsub("%p", "%%%0") .. "%.?", "", 1)
+                    if research then text = text:gsub("%s*" .. research:gsub("%p", "%%%0") .. "%.?", "", 1) end
                 end
                 -- The centre's reason when it shows one. "Missing resources"
                 -- keeps the mod's, which names the short ones (a sighted
@@ -745,7 +750,7 @@ function M.radial_focus(b, path)
                         radial_error[path] = ge
                         -- The first reading left the mod's reason out, so the
                         -- hover adds only the game's, not the whole room again.
-                        if ring.why and ring_hooked and radial_said[path] then reason_only = ge end
+                        if ring.why and ring_hooked and radial_said[path] then reason_only = ge .. (research and (". " .. research) or "") end
                         if ring.why then
                             text = text:gsub(ring.why:gsub("%p", "%%%0"), (ge:gsub("%%", "%%%%")), 1)
                         else
@@ -1063,6 +1068,10 @@ function M.view_after_pause()
     local keys = require("keys")
     local key_at = keys.key_count
     local esc_at = os.clock()
+    -- Focus reached the menu just now: this Escape opened it (the game
+    -- before the mod read the key), and its button was said already; no
+    -- re-announce 2 s later (Fable review, 2026-11-29).
+    local just_opened = current and current:find("WBP_PauseMenu_C", 1, true) and M.since_focus_moved() < 0.5
     local function look(n)
         pcall(function()
             if keys.key_count ~= key_at then
@@ -1096,6 +1105,13 @@ function M.view_after_pause()
                 end)
             elseif n > 0 then
                 ExecuteInGameThreadWithDelay(250, function() look(n - 1) end)
+            elseif not just_opened and not M.pause_said(esc_at) then
+                -- Still up after 2 s: the game took no Escape (one just after
+                -- Settings closed back to the menu), and nothing said so
+                -- until V said "Cannot switch view here" (Casey's play,
+                -- 2026-11-29). Its focused button again: the menu is open.
+                print("[VoyagerAccess] pause menu still open, its button again\n")
+                M.reannounce()
             end
         end)
     end
@@ -1151,6 +1167,10 @@ local look_after_input = false   -- set by the input listener for the next look
 local input_look = false         -- the running look came after input
 local stay_on, stay_said   -- an arrow that may leave focus where it was (say_if_alone, below)
 local moved = nil          -- the last focus change: { from, at, keys, by_input } (M.path_before_key)
+-- Seconds since focus last changed (view_after_pause, above this).
+function M.since_focus_moved()
+    return moved and (os.clock() - moved.at) or math.huge
+end
 
 -- A mod list (What's new, status) open over a focused menu: the game also
 -- gets Up and Down, so the menu moved with the list and both talked
@@ -3125,6 +3145,12 @@ local function activate()
     end
     if not b then
         print("[VoyagerAccess] enter: no focused button\n")
+        -- In a cutscene Enter did nothing and nothing was said; Shift+Enter
+        -- skipped it 2 s later (Arrithean Array, Casey's play, 2026-11-29).
+        -- Not over a conversation, which the cutscene input can outlive
+        -- (Fable review, 2026-11-29).
+        local okc, playing = pcall(function() return require("dialogue").cutscene_playing() and not require("dialogue").active() end)
+        if okc and playing then speech.say("Cutscene. Shift+Enter skips it.", true) end
         return
     end
     -- An Aeroshuttle trade offer: its TRADE and DISMISS buttons cannot be
@@ -4070,8 +4096,28 @@ stay_on = nil   -- the button focus was on when the arrow came (declared above p
 -- leaves room for a slow tick and is shorter than any two presses heard.
 function M.path_before_key()
     local m = moved
-    if m and not m.by_input and m.keys == require("keys").key_count - 1 and os.clock() - m.at < 0.15 then
+    -- A move by a look after input still counts when that input was not a
+    -- key just before: the "input" was the previous key, 1.2 s earlier,
+    -- and Up on a dialogue choice said the choice twice (log: by_input
+    -- true, keys 72 of 73, 0.011 s; Casey's play, 2026-11-29). A previous
+    -- key within 0.5 s of the move may be what moved it, as before.
+    -- Only the mod's previous key, not any input: the input mark on the
+    -- move most likely came from this key's own press reported a moment
+    -- early, and counting it would bring the double back. Within 0.5 s of
+    -- the previous key the old way holds, which covers a held Enter whose
+    -- release look found its move (Fable review, 2026-11-29); Casey's
+    -- doubles came 1.2 s and more after the previous key.
+    local keys = require("keys")
+    local by_prev = m and m.by_input and (m.at - (keys.prev_key_at or -100)) < 0.5
+    if m and not by_prev and m.keys == keys.key_count - 1 and os.clock() - m.at < 0.15 then
         return m.from
+    end
+    -- One Down in the Science Laboratory said its second option twice: the
+    -- move came 1 ms before the key was read (Casey's play, 2026-11-29).
+    -- Which test kept the move from counting, for the next one.
+    if m and os.clock() - m.at < 0.15 then
+        print(string.format("[VoyagerAccess] focus: recent move not taken for the key: by_input %s, keys %s of %s, %.3f s\n",
+            tostring(m.by_input), tostring(m.keys), tostring(require("keys").key_count), os.clock() - m.at))
     end
     return current
 end
@@ -4505,7 +4551,10 @@ function M.install()
         elseif act("view.overview_list_step", require("view").overview_list_step, -1) then return
         elseif M.virtual_active() then M.virtual_step(-1)
         elseif ck("warpcore.handles", require("warpcore").handles, current) and warpcore_shown() then require("warpcore").move(current, 1)
-        elseif act("dialogue.choice_step", require("dialogue").choice_step, current, -1) then last_dir = -1 last_nav = "arrow"
+        -- From the choice focus was on when the key came: with current, a
+        -- move just before the key made Down on choice 1 of 2 a list end,
+        -- and choice 2 was said twice (Casey's play, 2026-11-29).
+        elseif act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), -1) then last_dir = -1 last_nav = "arrow"
         elseif ship_mode() then ship.deck(-1)
         elseif map_mode() then if system.menu_open() then system.menu_step(-1) else system.step(-1) end
         elseif line_only() then return
@@ -4530,7 +4579,7 @@ function M.install()
         elseif act("view.overview_list_step", require("view").overview_list_step, 1) then return
         elseif M.virtual_active() then M.virtual_step(1)
         elseif ck("warpcore.handles", require("warpcore").handles, current) and warpcore_shown() then require("warpcore").move(current, -1)
-        elseif act("dialogue.choice_step", require("dialogue").choice_step, current, 1) then last_dir = 1 last_nav = "arrow"
+        elseif act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), 1) then last_dir = 1 last_nav = "arrow"
         elseif ship_mode() then ship.deck(1)
         elseif map_mode() then if system.menu_open() then system.menu_step(1) else system.step(1) end
         elseif line_only() then return

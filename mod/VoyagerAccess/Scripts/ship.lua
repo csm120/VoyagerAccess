@@ -189,7 +189,11 @@ local function room_state(h, raw)
             -- is empty.
             local tr = require("tr")
             local said = cy ~= "" and (tr.lower(st) .. ", " .. tr.lower(cy)) or tr.fill("{s} done", tr.lower(st))
-            return said .. require("hints").text("done_enter", ", Enter finishes it")
+            -- Every time, not as a first-two-times hint: "Engineering
+            -- Office, building, ready" with no word of what to do left Casey
+            -- unable to finish it (2026-11-29). It is rare, and the room
+            -- does nothing until Enter.
+            return said .. ", Enter finishes it"
         end
         -- Paused work keeps its text ("removing, 3 cycles") but has no
         -- work team (VM, 2026-10-16: 0 teams paused, 1 after Resume).

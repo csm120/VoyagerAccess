@@ -54,7 +54,7 @@ end
 -- below full. The game gives no notice when the repair ends, so C always
 -- lists it (Casey, 2026-11-28). nil without figures.
 -- The hull's reasons, each { name, n } with n signed. One reason worth the
--- whole change is said by name only: "plus 6 per cycle: repairs plus 6"
+-- whole change is said by name only: "plus 6 per cycle from repairs plus 6"
 -- said the 6 twice (Casey's play, 2026-11-29).
 function M.hull_why(why, total)
     if #why == 1 and why[1].n == total then return why[1].name end
@@ -62,7 +62,16 @@ function M.hull_why(why, total)
     for _, w in ipairs(why) do
         out[#out + 1] = w.name .. (w.n > 0 and (" plus " .. w.n) or (" minus " .. -w.n))
     end
-    return table.concat(out, ", ")
+    -- "and" before the last reason, so the ear hears where the reasons end
+    -- and the list position begins (Casey, 2026-11-29).
+    -- No comma before it, which is English only; and a space on each side
+    -- whatever the table gives: French " et" glued to the next reason
+    -- ("etrepairs") and Chinese "和" did too, so the last reason stayed
+    -- English (Fable and GPT reviews, 2026-11-29).
+    if #out == 1 then return out[1] end
+    local last = table.remove(out)
+    local andw = (require("tr").word(" and "):gsub("^%s+", ""):gsub("%s+$", ""))
+    return table.concat(out, ", ") .. " " .. andw .. " " .. last
 end
 
 function M.warp_core_line(now, top, rate)
@@ -131,7 +140,9 @@ local function lines()
                 add(require("tr").word("Q"), am.AmusementHullChange, 1)
                 -- The shown change as a signed number ("+6", "-12").
                 local total = tonumber((change:match("^([%+%-]%d+)") or ""):gsub("^%+", ""), 10)
-                if #why > 0 then t = t .. ": " .. M.hull_why(why, total) end
+                -- "plus 6 per cycle from repairs": a bare ": repairs" sounded
+                -- tacked on (Casey, 2026-11-29).
+                if #why > 0 then t = t .. " from " .. M.hull_why(why, total) end
                 -- Which state the Main Deflector is in (Damaged on deck 14,
                 -- VM, 2026-10-17), so you know what to fix.
                 if offline > 0 then

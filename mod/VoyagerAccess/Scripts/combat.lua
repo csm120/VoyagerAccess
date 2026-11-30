@@ -530,6 +530,8 @@ function M.brief()
     local torps = torpedoes(w)
     if torps then parts[#parts + 1] = torps end
     local paused = M.paused_text(w)
+    -- A tutorial's step holding the battle shows no pause text.
+    if not paused and M.tutorial_held() then paused = "Combat stays paused until you do the tutorial's step" end
     if paused then parts[#parts + 1] = paused end
     if require("hints").fresh("i_combat") then parts[#parts + 1] = "I again for details" end
     if #parts == 0 then return nil end
@@ -584,6 +586,8 @@ function M.status()
     local goal = M.objective()
     if goal then parts[#parts + 1] = "Goal: " .. goal end
     local paused = M.paused_text(w)
+    -- A tutorial's step holding the battle shows no pause text.
+    if not paused and M.tutorial_held() then paused = "Combat stays paused until you do the tutorial's step" end
     if paused then parts[#parts + 1] = paused end
     for i, s in ipairs(parts) do parts[i] = s:gsub("%.%s*$", "") end
     return table.concat(parts, ". ") .. "."
@@ -786,6 +790,7 @@ end
 
 -- Tab (the game's) changes the target: say the new one with its hull.
 local said_target = nil
+local target_text, target_at = nil, -100   -- the last target line and when
 
 local function target_poll(w, force)
     local ok, key, name, hull = pcall(function()
@@ -801,6 +806,22 @@ local function target_poll(w, force)
     -- (firefly82's review, 2026-10-23).
     if (said_target and key ~= said_target) or force then
         local text = "Target: " .. name .. (hull ~= "" and (", hull " .. hull) or "")
+        -- The game sent OnSwitchedToEnemy twice as a battle began, 1.4 s
+        -- apart, and the same line was said twice (Casey's play,
+        -- 2026-11-29), and again 2.4 s apart in the next battle. The same
+        -- line within 4 s is not said again; a new hull or target is.
+        -- The same ship as well: two Kazon Raiders at full hull have the
+        -- same line, and a Tab between them was silent (GPT and Fable
+        -- reviews, 2026-11-29). Only the game's event repeats this way.
+        -- And no input since the last line: a Tab (the game's key, which
+        -- the helper still reports) on the one enemy left is said again
+        -- (firefly82, 2026-10-23; Fable review, 2026-11-29).
+        local since = (require("keys").input_at or -100) > target_at
+        if force and not since and key == said_target and text == target_text and os.clock() - target_at < 4 then
+            said_target = key
+            return
+        end
+        target_text, target_at = text, os.clock()
         print("[VoyagerAccess] combat: " .. text .. "\n")
         speech.say(text, true)
     end
@@ -945,13 +966,51 @@ local resume_since = nil
 -- resumed" was never said (Casey's battles, 2026-10-29): the game's word
 -- that the battle runs outranks the text.
 local event_paused = nil
+local held_since, held_said = nil, false   -- a tutorial's pause after it closed
+-- The battle ran since the tutorial's pause began: a later pause is not the
+-- tutorial's (a pause 0.2 s after a resume was said as the tutorial's step;
+-- GPT review, 2026-11-29).
+local tutorial_ran = false
+
+-- The battle held by a tutorial's step (no pause text shows), not while the
+-- tutorial itself is still up (Fable review).
+function M.tutorial_held()
+    if said_pause ~= "tutorial" or event_paused ~= true or tutorial_ran then return false end
+    local ok, up = pcall(function() return require("popups").tutorial_open() end)
+    return not (ok and up)
+end
 
 local function pause_poll(w)
     local p = M.paused_text(w)
     if event_paused == false then p = nil end
     -- A tutorial's pause (said_pause "tutorial", set by the pause event)
     -- shows no pause text: still paused while the game says so.
-    if not p and said_pause == "tutorial" and event_paused == true then resume_since = nil return end
+    -- Some tutorials keep the battle paused after they close, until their
+    -- step is done ("Combat Repairs": order a repair). Nothing said so:
+    -- Casey gave other orders for eight minutes with the battle still
+    -- (2026-11-29). Said once the tutorial and the order wheel have been
+    -- gone 1.5 s, and again after each wheel that left it held.
+    if not p and said_pause == "tutorial" and event_paused == true then
+        resume_since = nil
+        -- Quiet as before once the battle ran since (not the tutorial's).
+        if tutorial_ran then return end
+        local popups = require("popups")
+        local up = false
+        pcall(function() up = popups.tutorial_open() or popups.open_of({ WBP_RadialMenu_C = true }) end)
+        if up then
+            held_since, held_said = nil, false
+        elseif not held_said then
+            held_since = held_since or os.clock()
+            -- The combat loop looks again every half second.
+            if os.clock() - held_since >= 1.5 then
+                held_said = true
+                print("[VoyagerAccess] combat: held for a tutorial step\n")
+                speech.say("Combat stays paused until you do the tutorial's step.", false)
+            end
+        end
+        return
+    end
+    held_since, held_said = nil, false
     -- The pause text hides while the order wheel is open, and the wheel
     -- keeps the battle stopped: Enter on a paused battle said "Combat
     -- resumed" with the wheel up and nothing moving (VM, 2026-10-21). Said
@@ -979,6 +1038,11 @@ local function pause_poll(w)
         speech.say(p, false)
     elseif not p and said_pause then
         speech.say("Combat resumed", false)
+        -- The battle really ran: a later pause is not the tutorial's. Not
+        -- on the pause event's "false" alone: an order chosen in the wheel
+        -- sends one, and a wrong order during the hold would have ended it
+        -- (Fable re-review, 2026-11-29).
+        tutorial_ran = true
     end
     said_pause = p or false
 end
@@ -1464,7 +1528,7 @@ local function ensure_pause_hook()
         -- screen, not from when the mod closed it (Fable review).
         if event_paused == true and not said_pause then
             local okt, up = pcall(function() return require("popups").tutorial_open() end)
-            if okt and up then said_pause = "tutorial" end
+            if okt and up then said_pause = "tutorial"; tutorial_ran = false end
         end
         -- A pre callback: the pause text is shown on the next tick.
         ExecuteInGameThread(function()
@@ -1525,6 +1589,7 @@ local function poll()
     if not hooked and M.screen_up() then energy_hooks() end
     if not M.active() then
         said_goal = nil said_target = nil said_pause = false ability_state = {} said_ammo = nil event_paused = nil
+        tutorial_ran, held_since, held_said = false, nil, false
         tracked = {} toast_said = {} torpedo_coming = false resume_since = nil
         -- The battle's first levels are set as it starts: not spoken.
         energy_quiet_until = os.time() + 3

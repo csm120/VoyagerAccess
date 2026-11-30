@@ -744,7 +744,7 @@ end
 
 -- "1 of 2" among the options that can be picked. Locked options take no
 -- focus, so counting them made Casey hear "1 of 3", then "3 of 3"
--- (2026-10-11); they are read when the event opens instead.
+-- (2026-10-11); R reads them instead (dialogue.repeat_line).
 local function position(b)
     local list = b:GetParent()
     if not (list and list:IsValid()) then return nil end
@@ -765,8 +765,9 @@ local function position(b)
     end
     if not index then return nil end
     -- "1 of 2, 1 locked": sighted players see locked options the whole time
-    -- the window is open; R reads them (Casey, 2026-10-11).
-    return index .. " of " .. n .. (locked > 0 and (", " .. locked .. " locked") or "")
+    -- the window is open; R reads them (Casey, 2026-10-11
+    -- and 2026-11-29).
+    return index .. " of " .. n .. (locked > 0 and (", " .. locked .. " locked" .. require("hints").text("locked_r", ". R reads locked options")) or "")
 end
 
 -- The spoken label for an option button. A locked option starts "Locked:".
@@ -843,7 +844,7 @@ function M.option_label(b)
     return table.concat(parts, ". ") .. "."
 end
 
--- The locked options on screen, read when the event window opens.
+-- The locked options on screen, read by R (dialogue.repeat_line).
 function M.locked_summary()
     local screen = require("screen")
     local out = {}

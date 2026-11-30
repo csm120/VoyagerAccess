@@ -112,6 +112,7 @@ end
 local history = {}
 local back = 0            -- how far back the last R went
 local last_r = -100       -- os.time() of the last R
+local event_after_locked = nil   -- the event's text, for R again after R read its locked options
 local function push(text)
     if type(text) ~= "string" or text == "" then return end
     if history[#history] ~= text then
@@ -849,6 +850,25 @@ function M.repeat_line()
     -- R again within 5 seconds: one message further back each time.
     local again = os.time() - last_r <= 5
     last_r = os.time()
+    -- Only while that event still shows the same text: after Enter on an
+    -- option, R again read the old story instead of the result (GPT and
+    -- Fable reviews, 2026-11-29).
+    if again and event_after_locked then
+        local e = event_after_locked
+        event_after_locked = nil
+        local still = false
+        pcall(function()
+            local popups = require("popups")
+            for _, p in ipairs(popups.open_windows()) do
+                if p == e.path and popups.text_under(p) == e.text then still = true end
+            end
+        end)
+        if still then
+            speech.say(e.text, true)
+            return
+        end
+    end
+    event_after_locked = nil
     if again then
         back = back + 1
         local text = history[#history - back]
@@ -889,6 +909,17 @@ function M.repeat_line()
                     -- The Construction Report came out twice (two widgets
                     -- read the same way, 2026-10-14).
                     local t = popups.text_under(p)
+                    -- An event with locked options: R reads only those. The
+                    -- window no longer reads them when it opens, and the
+                    -- event's text before them was a lot to listen through
+                    -- (Casey, 2026-11-29). R again within 5 s steps back to
+                    -- the event's text; the focused option is Up and Down's.
+                    if t and t ~= "" and p:find("WBP_POIMultipleChoice_C", 1, true) then
+                        local okl, locked = pcall(function() return require("events").locked_summary() end)
+                        -- R again within 5 s reads the event's text
+                        -- (Casey, 2026-11-29), whatever came since.
+                        if okl and locked ~= "" then event_after_locked = { path = p, text = t }; t = locked end
+                    end
                     local dup = false
                     for _, o in ipairs(out) do if o == t then dup = true end end
                     if t and t ~= "" and not dup then out[#out + 1] = t end

@@ -143,7 +143,11 @@ follows them.
    the option names the hero the game will send (it starts on the best
    available one). Left and Right move the game's own choice of hero and say
    the hero it moved to, with the chances the game's bar shows for that hero,
-   and Enter carries the option out with that hero.
+   and Enter carries the option out with that hero. Locked options take no
+   focus; the options say how many are locked, and R reads each locked
+   option in full, with what it needs, and R again within 5 seconds reads
+   the event's text. In an event with no locked options, R reads the event
+   again.
 7. Main menu Credits: a list, one heading with its names per item; Escape
    closes it. In the main menu's save window, Enter on Restart Sector or
    Delete Profile opens its confirmation, which is read, with BACK and
@@ -162,7 +166,7 @@ follows them.
    the research); Escape closes the panel, then the tree. Backspace closes
    the tree when no panel is open (with a panel open it says that Escape
    closes the panel). R repeats the item (the game closes an open panel on R).
-9. Overview (N, Overview): Left and Right switch tabs, and each tab is read when it opens.
+9. Overview (N, Overview): Left and Right switch tabs. A tab says its figures when it opens (the Morale tab its totals and current morale, the Combat tab Voyager's combat power); Up and Down read every line, the game's explanations and each room row included.
    Up and Down go through the open tab line by line, one row per item (a
    morale condition with its crew and max morale, a threshold with its
    effects, a combat room with its count and power); Home and End go to the

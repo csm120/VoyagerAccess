@@ -1454,9 +1454,17 @@ set_course = function(name, path, zooms, tok, again)
                         print("[VoyagerAccess] course: travelling with no start event\n")
                         return on_started()
                     end
+                    local was_under, now_under = tostring(pending.under), under_pointer(path)
                     print("[VoyagerAccess] course: the game took no course for " .. name .. (again and ", second hold" or "")
-                        .. " (pointer at the hold: " .. tostring(pending.under) .. ", now: " .. under_pointer(path) .. ")\n")
+                        .. " (pointer at the hold: " .. was_under .. ", now: " .. now_under .. ")\n")
                     pending = nil
+                    -- Nothing under the pointer at the hold and still nothing:
+                    -- a second aim at the same place cannot work, and it cost
+                    -- 4 s of silence before DeclareTravel took the course at
+                    -- once (Class P Planet, Casey's play, 2026-11-29).
+                    -- A hidden cursor's "nothing" proves nothing (GPT and
+                    -- Fable reviews): the real pointer only.
+                    if was_under == "nothing" and now_under == "nothing" then again = true end
                     -- The game said why: its reason, at once, and no second
                     -- hold (the game will refuse it the same way).
                     local okr, why = pcall(M.refusal_for, path, toast_before, seq_before)

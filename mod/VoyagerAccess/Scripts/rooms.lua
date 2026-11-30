@@ -448,6 +448,30 @@ function M.button_label(path, label)
             parts[#parts + 1] = "Not possible: " .. require("tr").lower(text)
         end
     end
+    -- A refused upgrade: the technology it needs, when one is still to be
+    -- researched ("Research Navigational Deflector Level 2, Science"); the
+    -- window says only "missing technology" (Casey's play, 2026-11-29).
+    if name == "UpgradeButton" and #parts > 1 and parts[#parts]:find("^Not possible: ") then
+        pcall(function()
+            local w = open_window()
+            local room = w and texts_under(path_of(w)).RoomNameText
+            local hull = require("ship").selected_hull()
+            local cm = FindFirstOf("STVConstructionManager")
+            if not (room and hull and hull:IsValid() and cm and cm:IsValid()) then return end
+            local level = cm:GetRoomUpgradeLevelBySlot(hull:BP_GetSlotIndex())
+            -- By the next level's own tag first (exact in every language),
+            -- then by name (GPT review, 2026-11-29).
+            local con = require("construction")
+            local tech = nil
+            pcall(function()
+                local out = {}
+                con.room_config():GetRoomConfig(hull:GetRoomType(), level + 1, out)
+                tech = con.tech_for_config(out.OutConfig)
+            end)
+            tech = tech or con.upgrade_tech(room, level + 2)
+            if tech then parts[#parts] = parts[#parts] .. ". " .. require("tr").fill("Research {s}", tech) end
+        end)
+    end
     local needs = {}
     if by.RequiredWorkTeam_Text then
         local n = by.RequiredWorkTeam_Text

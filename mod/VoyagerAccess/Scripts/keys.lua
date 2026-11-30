@@ -23,6 +23,8 @@ M.last_key_time = 0
 -- Keys read so far, for code that must notice a key arriving while it
 -- works (events.lua's chance sweep).
 M.key_count = 0
+M.key_at, M.prev_key_at = -100, -100   -- os.clock() of the last key read, and the one before
+M.input_at = -100                       -- os.clock() of the last batch of any input
 
 local TUTORIAL_KEYS = { up = true, down = true, left = true, right = true, home = true, ["end"] = true }
 
@@ -124,7 +126,10 @@ local function dispatch()
             -- Real keys only: a "cmd:" line counted here stopped the event
             -- chance sweep as if the player had pressed a key (merge with
             -- firefly82's patch, 2026-10-21).
-            if not command then M.key_count = M.key_count + 1 end
+            if not command then
+                M.key_count = M.key_count + 1
+                M.prev_key_at, M.key_at = M.key_at, os.clock()
+            end
             local fn = handlers[name]
             -- A tutorial stays open until Enter now (Casey, 2026-10-23):
             -- the moving keys say so instead of acting behind it.
@@ -177,6 +182,11 @@ local function dispatch()
         end
     end
     if input then
+        -- When input last came, any key, release or mouse button the
+        -- helper reports (set after this batch's key handlers, so they see
+        -- the batch before theirs): the battle
+        -- target's repeat check (Fable and GPT reviews, 2026-11-29).
+        M.input_at = os.clock()
         for _, fn in ipairs(listeners) do
             local ok, err = pcall(fn)
             if not ok then print("[VoyagerAccess] input listener error: " .. tostring(err) .. "\n") end

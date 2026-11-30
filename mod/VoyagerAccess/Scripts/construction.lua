@@ -48,6 +48,7 @@ local function room_config()
     if ok and rc then return rc end
     return StaticFindObject(ROOM_CONFIG)
 end
+M.room_config = room_config
 
 local function empty(h)
     return h ~= nil and h:GetRoomType() == 0
@@ -241,6 +242,91 @@ function M.room_shortage(hull)
     return short and "Upgrade" or nil, short
 end
 
+-- The technology that unlocks a room, with its category: "Bio Laboratory,
+-- Science". The ring says only "Missing technology", as the game's centre
+-- does; a sighted player finds the technology by scanning the tree's tabs
+-- in seconds, so the mod names it (Casey, 2026-11-29, reversing his
+-- 2026-11-07 choice). The game links rooms to technologies in data the
+-- mod cannot read, but the technology has the room's name (Tech_Science_
+-- BioLaboratory_Level1_Name "Bio Laboratory"), so it is found by name in
+-- the loaded STVTechTree categories. nil when none matches.
+-- Each tech tree category's technologies: fn(tree, entry, name) for each,
+-- until fn returns anything but nil (false stops too: the technology was
+-- found and is not one to name; Fable re-review). nil or the value.
+local function each_tech(fn)
+    for _, t in ipairs(FindAllOf("STVTechTree") or {}) do
+        if t:IsValid() and not t:GetFullName():find("Default__", 1, true) then
+            local hit = nil
+            pcall(function()
+                for i = 1, #t.Techs do
+                    local e = t.Techs[i]
+                    hit = fn(t, e, clean(e.Name:ToString()))
+                    if hit ~= nil then return end
+                end
+            end)
+            if hit ~= nil then return hit or nil end
+        end
+    end
+    return nil
+end
+
+local function named(t, name)
+    local cat = clean(t.Name:ToString())
+    return name .. (cat ~= "" and (", " .. cat) or "")
+end
+
+-- "Name, Category" for a technology still to be research, or false. Only a
+-- researched check that ran counts: a failed call said "Research ..." on
+-- every refused upgrade (Fable review, 2026-11-29). The build ring skips
+-- the check (no_check): its lock is the missing technology already.
+local function to_research(t, e, name, no_check)
+    if no_check then return named(t, name) end
+    local ok, done = pcall(function() return t:IsTechAlreadyResearched(e.NameTag) end)
+    if not ok or done ~= false then return false end
+    return named(t, name)
+end
+
+-- The technology a room config needs, by its own tag (RequiredAbilityToBuild
+-- on USTVSingleRoomConfigClass): the room and its technology are named
+-- apart in some languages (Spanish "Deflector de navegación" against
+-- "Deflector principal Nivel 2"; GPT review, 2026-11-29).
+function M.tech_for_config(cfg, no_check)
+    local tag = nil
+    pcall(function() tag = cfg.RequiredAbilityToBuild.TagName:ToString() end)
+    if not tag or tag == "" or tag == "None" then return nil end
+    local found = each_tech(function(t, e, name)
+        local okn, n = pcall(function() return e.NameTag.TagName:ToString() end)
+        if okn and n == tag then return to_research(t, e, name, no_check) end
+    end)
+    print("[VoyagerAccess] construction: technology for tag " .. tag .. ": " .. tostring(found) .. "\n")
+    return found
+end
+
+-- The build ring's: its hard lock is the missing technology, so no check.
+function M.missing_tech(room)
+    if type(room) ~= "string" or room == "" then return nil end
+    local found = each_tech(function(t, e, name)
+        if name == room then return to_research(t, e, name, true) end
+    end)
+    print("[VoyagerAccess] construction: technology for " .. room .. ": " .. tostring(found) .. "\n")
+    return found
+end
+
+-- The technology a room's upgrade to level n needs, with its category
+-- ("Navigational Deflector Level 2, Science"), or nil. The room window's
+-- upgrade says only "missing technology" as well (Casey's play,
+-- 2026-11-29). By name: it starts with the room's and ends with n
+-- ("Level 2", "Stufe 2"), and is not researched yet.
+function M.upgrade_tech(room, n)
+    if type(room) ~= "string" or room == "" or not n then return nil end
+    local want = tostring(n)
+    return each_tech(function(t, e, name)
+        if name ~= room and name:sub(1, #room) == room and name:match("(%d+)$") == want then
+            return to_research(t, e, name)
+        end
+    end) or nil
+end
+
 function M.blocked(cmd, cm, cfg, tc)
     local ok, can = pcall(function() return cmd:CanExecute(cm) end)
     if not ok or can then return nil end
@@ -327,6 +413,11 @@ function M.ring_text(b)
     local parts = { require("ship").type_name(t) }
     local why = M.blocked(cmd, cm, cfg, tc)
     if why then parts[#parts + 1] = why end
+    -- The technology to research, its own part after the reason, so
+    -- focus.lua can still put the game's words in the reason's place.
+    local tech = nil
+    if why == "Missing technology" then tech = M.tech_for_config(cfg, true) or M.missing_tech(parts[1]) end
+    if tech then parts[#parts + 1] = require("tr").fill("Research {s}", tech) end
     -- Construction (right after the reason), then the fit and the place
     -- (check is the part after Construction), effect, operation, then
     -- the description (Casey,
@@ -350,7 +441,7 @@ function M.ring_text(b)
     parts[#parts + 1] = operation
     if prose ~= "" then parts[#parts + 1] = prose end
     for i, s in ipairs(parts) do parts[i] = s:gsub("%.%s*$", "") end
-    return { text = table.concat(parts, ". "), check = (parts[first + 1] or ""):sub(1, 30), why = why and why:gsub("%.%s*$", "") }
+    return { text = table.concat(parts, ". "), check = (parts[first + 1] or ""):sub(1, 30), why = why and why:gsub("%.%s*$", ""), tech = tech }
 end
 
 -- Enter on a room choice. True when the mod handled it (built, or said why

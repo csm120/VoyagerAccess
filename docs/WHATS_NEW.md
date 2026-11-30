@@ -2,6 +2,27 @@
 
 ## Sunday November 29th 2026
 
+Version 0.4.9
+
+- Changed: an event window no longer reads its locked choices when it opens, so you get to the open choices sooner. The choices still end with how many are locked, and R reads just the locked ones in full, with what each needs. R again within five seconds reads the event's own text. In an event with no locked choices, R reads the event as before.
+- New: the build ring names the technology a locked room needs, like "Missing technology. Research Bio Laboratory, Science". A room's upgrade does the same when a technology blocks it: "Research Navigational Deflector Level 2, Science". The game only says "missing technology", and a sighted player finds the right one by scanning the tree's tabs in a few seconds.
+- New: when R opens the tech tree, it says what is being researched, like "Researching Bio Laboratory, 74%", or that the research is paused.
+- Fixed: R that opened the tech tree read its first item twice.
+- Fixed: Backspace sometimes left the tech tree open with nothing said. It now closes the tree another way when the first one doesn't work, and says so if the tree still won't close.
+- Changed: the Overview's Warp Core, Morale and Combat tabs open on their figures, like "Total -44 per cycle. Current morale 2447", instead of reading the whole tab with the game's explanations. Up and Down still read every line, and the shorter tabs are read whole as before.
+- New: when a tutorial keeps a battle paused after it closes until you do its step, as "Combat Repairs" does, you hear "Combat stays paused until you do the tutorial's step." I says it too. Before, the battle just sat still with no word of why.
+- Fixed: the target was said twice as some battles began.
+- Changed: C's hull line says where the change comes from in a sentence: "plus 6 per cycle from repairs", and with more than one reason, "from deflector offline minus 15 and repairs plus 6".
+- Changed: a room whose work is done always says "Enter finishes it", not just the first two times, so a room left at "building, ready" isn't a mystery.
+- Changed: an undiscovered hero in the Overview says only its name and place, without details that said nothing.
+- New: Enter during a cutscene says "Cutscene. Shift+Enter skips it." instead of nothing.
+- Fixed: a choice was sometimes said twice for one press of Up or Down, in conversations and other lists.
+- Fixed: when the game ignored an Escape on the pause menu, it stayed open with nothing said. You now hear its button again, so you know it's still open.
+- Fixed: setting a course could wait about nine seconds in silence when the pointer missed the point. It now takes the game's direct route as soon as that's clear.
+- Fixed: in French, the word "and" ran into the next word ("Tom Paris etTuvok") in away team lists and the hull's reasons, and in Chinese the last hull reason stayed in English.
+
+## Sunday November 29th 2026
+
 Version 0.4.8
 
 - New: Shift+J in the ship view lists only the rooms that need repair. Damaged rooms come first, then repairs under way, paused or not, and ruined rooms last. It works like J: Enter goes to the room, where you hear what the repair costs, and Shift+J or Backspace closes it. With nothing to fix it says "No rooms need repair." The game has no list like this, and a sighted player spots damaged rooms on the deck view at a glance.

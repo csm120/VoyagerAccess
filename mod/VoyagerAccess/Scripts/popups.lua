@@ -722,9 +722,9 @@ local function poi_event(parts, path)
     local out = {}
     if by.Header_Text then out[#out + 1] = by.Header_Text end
     if by.PoI_Description_RichText then out[#out + 1] = by.PoI_Description_RichText end
-    -- Locked options take no focus, so they are read here (2026-10-11).
-    local locked = require("events").locked_summary()
-    if locked ~= "" then out[#out + 1] = locked end
+    -- Locked options take no focus; R reads them after the event's text
+    -- (dialogue.repeat_line; Casey, 2026-11-29: read here, they made the
+    -- opening long).
     for i, s in ipairs(out) do out[i] = s:gsub("%.%s*$", "") end
     return table.concat(out, ". ") .. "."
 end
@@ -1041,10 +1041,51 @@ local function overview_lines(path)
     return out
 end
 
+-- What a tab says when it opens: its figures, not the whole tab. The Warp
+-- Core tab was 745 characters with the game's fixed explanation, Morale
+-- about 1,300 with its threshold rules, Combat a row for every room type
+-- built or not (Casey's play, 2026-11-29). Every line stays in the Up and
+-- Down list (M.overview_lines). The lines are the mod's English here; the
+-- translation comes after, at speech.
+function M.overview_summary(lines)
+    if #lines <= 1 then return lines end
+    local keep = { lines[1] }
+    local function pick(test)
+        for i = 2, #lines do if test(lines[i]) then keep[#keep + 1] = lines[i] end end
+    end
+    local function any(test)
+        for i = 2, #lines do if test(lines[i]) then return true end end
+        return false
+    end
+    local combat = function(l) return l:find("^Voyager combat power") or l:find("^Combat power lost") end
+    local morale = function(l) return l:find("^Total ") or l:find("^Current morale") end
+    -- Only the three long tabs, each known by one of the mod's own labels
+    -- (English here in every language). The Crew tab has "Total" lines too
+    -- and opened on "Total Crew 124. Total 3." alone (VM, 2026-11-29); it
+    -- and the Q Trials tab, whose headings tell its two "Active" counts
+    -- apart, are short and read whole (GPT and Fable reviews).
+    if any(combat) then
+        pick(combat)
+    elseif any(function(l) return l:find("^Current morale") end) then
+        pick(morale)
+    elseif any(function(l) return l:find("^The warp core uses") end) then
+        -- Its lines with a figure ("Available Energy 171 of 180"); the
+        -- explanation and section headings are left to the arrows.
+        pick(function(l) return #l <= 100 and l:find("%d") ~= nil end)
+    end
+    if #keep == 1 then return lines end
+    if #keep < #lines then
+        keep[#keep] = keep[#keep] .. require("hints").text("ov_lines", ". Up and Down read every line")
+    end
+    return keep
+end
+
 local function overview(_, path)
     local lines, said = overview_lines(path)
     if said then return said end
     if #lines == 0 then return "" end
+    lines = M.overview_summary(lines)
+    for i, s in ipairs(lines) do lines[i] = s:gsub("%.%s*$", "") end
     return table.concat(lines, ". ") .. "."
 end
 

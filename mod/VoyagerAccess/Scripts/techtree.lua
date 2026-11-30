@@ -729,6 +729,11 @@ end
 -- back on (proven in the VM, 2026-10-21). With a panel open that action
 -- closes the tree as well, so the panel is left to the game's Escape and
 -- the key says so.
+-- When the tree last opened (poll). The game opens it on R, so the same
+-- press reached say_again and the first item was said twice, every time the
+-- tree opened (Casey's play, 2026-11-29). M.back uses it too.
+local opened_at = -100
+
 function M.back()
     if M.panel_open() then
         speech.say("Escape closes the panel, then the tree.", true)
@@ -737,6 +742,36 @@ function M.back()
     local v = tree_view()
     if v and pcall(function() v:CallBackAction() end) then
         print("[VoyagerAccess] techtree: back action on Backspace\n")
+        -- Once the back action ran and nothing was said after it, the tree
+        -- open or not unknown (Casey's play, 2026-11-29). Still open 0.8 s
+        -- later: said, and logged.
+        -- The same opening of the tree: closed and opened again with R
+        -- within 0.8 s is no failed Backspace (GPT review, 2026-11-29).
+        local opening = opened_at
+        ExecuteInGameThreadWithDelay(800, function()
+            pcall(function()
+                if open_now() and opened_at == opening then
+                    -- The back action did nothing once the tree had been
+                    -- open a while (R, 20 s, Backspace; VM, 2026-11-29). The
+                    -- navigation bar's own CloseTechTreeView closed it then,
+                    -- and the view was said.
+                    print("[VoyagerAccess] techtree: still open after the back action, closing from the navigation bar\n")
+                    for _, b in ipairs(FindAllOf("WBP_NavigationBar_01_C") or {}) do
+                        if b:IsValid() and not b:GetFullName():find("Default__", 1, true) then
+                            pcall(function() b:CloseTechTreeView() end)
+                        end
+                    end
+                    ExecuteInGameThreadWithDelay(700, function()
+                        pcall(function()
+                            if open_now() and opened_at == opening then
+                                print("[VoyagerAccess] techtree: still open after CloseTechTreeView\n")
+                                speech.say("The tree did not close. Escape closes it.", true)
+                            end
+                        end)
+                    end)
+                end
+            end)
+        end)
         return
     end
     speech.say("Escape closes the panel, then the tree.", true)
@@ -750,6 +785,7 @@ local last_again = -100
 function M.say_again()
     last_again = os.clock()
     if os.clock() - panel_closed_at < 1 then return end
+    if os.clock() - opened_at < 1 then return end
     local ok, view, start, abort = pcall(selected_view)
     if ok and view then
         speech.say(view_text(view, start, abort), true)
@@ -850,8 +886,35 @@ local function poll()
         pcall(ensure_grid_hook)
         if refresh(false) then
             require("focus").park_focus()
+            opened_at = os.clock()
             print("[VoyagerAccess] techtree: " .. #list.items .. " items\n")
-            speech.say("Tech tree, " .. list.tab .. " tab." .. require("hints").text("tree_keys", " Up and Down move, Left and Right switch category, Enter researches, Escape closes."), true)
+            -- What is being researched, as the N list's Research item says
+            -- it ("in progress, 74%"), with its name when it is in this tab
+            -- (Casey, 2026-11-29: wanted that line when R opens the tree).
+            local doing = ""
+            pcall(function()
+                local name = nil
+                for _, it in ipairs(list.items) do
+                    if it.state == "researching" and not it.obf then name = it.name end
+                end
+                -- The research part of the bar's words only: "analysis in
+                -- progress" alone is no research, and "paused, 40%" is said
+                -- as paused (GPT and Fable reviews, 2026-11-29).
+                local bar = require("view").research_now()
+                if bar and bar:find("^analysis") then bar = nil end
+                bar = bar and (bar:gsub(", analysis.*$", ""))
+                local pct = bar and bar:match("(%d+)%%")
+                local paused = bar and bar:find("^paused") ~= nil
+                local tr = require("tr")
+                if name and paused and pct then
+                    doing = " " .. tr.fill("Research paused: {s}, {n}%", name, pct) .. "."
+                elseif name then
+                    doing = " " .. (pct and tr.fill("Researching {s}, {n}%", name, pct) or tr.fill("Researching {s}", name)) .. "."
+                elseif bar then
+                    doing = " " .. tr.fill("Research, {s}", bar) .. "."
+                end
+            end)
+            speech.say("Tech tree, " .. list.tab .. " tab." .. doing .. require("hints").text("tree_keys", " Up and Down move, Left and Right switch category, Enter researches, Escape closes."), true)
             say(false)
         else
             -- The game says the tree is open and its fields gave nothing:
