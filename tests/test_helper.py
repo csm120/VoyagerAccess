@@ -265,6 +265,16 @@ class KeyWatcherTests(unittest.TestCase):
         self.front = True
         self.assertEqual(self.w.poll(), [])
 
+    def test_no_mod_key_on_a_hidden_game_shortcut(self):
+        # Letters the game acts on itself although its input mappings dump
+        # (the game's own key bindings) does not list them. The mod cannot
+        # swallow a key, so one press did both. L opens Leave Sector in Q
+        # Trials: given to the mod twice (where am I until 0.3.6, locked
+        # options on 2026-11-29). Add each new one found here.
+        hidden_game_keys = {"l": "Leave Sector in Q Trials"}
+        for k, what in hidden_game_keys.items():
+            self.assertNotIn(k, VK, f"{k} is the game's own key: {what}")
+
     def test_all_keys_named(self):
         self.assertEqual(sorted(VK), sorted(
             ["enter", "backspace", "escape", "up", "down", "left", "right", "r", "o", "i", "n", "grave", "f1", "pageup", "pagedown", "home", "end", "c", "v", "j", "h", "k", "f12"]))

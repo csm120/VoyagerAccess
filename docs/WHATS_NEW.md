@@ -2,6 +2,12 @@
 
 ## Sunday November 29th 2026
 
+Version 0.4.10
+
+- Changed: the battle result now says what you can act on first: the result and hull, then what you gained, then the damaged rooms, and the injuries last. Injured heroes are named and the crew are counted, like "Injuries, 14: Neelix, Joe Carey and 12 crew", and the crew's names come at the very end, so your next key can skip them.
+
+## Sunday November 29th 2026
+
 Version 0.4.9
 
 - Changed: an event window no longer reads its locked choices when it opens, so you get to the open choices sooner. The choices still end with how many are locked, and R reads just the locked ones in full, with what each needs. R again within five seconds reads the event's own text. In an event with no locked choices, R reads the event as before.

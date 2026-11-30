@@ -1669,8 +1669,10 @@ function M.ensure_damage_hook()
     damage_hooked = pcall(RegisterHook, DAMAGE_HOOK, function(_, summary)
         pcall(function()
             local s = summary:get()
-            damage = { injured = #s.InjuredCrewMembers + #s.InjuredHeroes, rooms = #s.DamagedRooms }
-            print("[VoyagerAccess] battle: injured " .. damage.injured .. ", damaged rooms " .. damage.rooms .. "\n")
+            damage = { injured = #s.InjuredCrewMembers + #s.InjuredHeroes, rooms = #s.DamagedRooms,
+                       heroes = #s.InjuredHeroes, crew = #s.InjuredCrewMembers }
+            print("[VoyagerAccess] battle: injured " .. damage.injured .. " (heroes " .. #s.InjuredHeroes
+                .. "), damaged rooms " .. damage.rooms .. "\n")
         end)
         -- The result window has no event of its own ("events: none"), and
         -- focus is looked at only after input: a battle that ended by
@@ -1692,6 +1694,9 @@ local function battle_result(_, path)
     local outcome, hull, section, pending_amount, pending_name = nil, nil, nil, nil, nil
     local lists, order = {}, {}
     local HEAD = { injured_headline = "Injuries", injured_headline_1 = "Damaged rooms" }
+    -- Heroes and crew sit in two boxes under Injuries; crew names are said
+    -- after everything else (Casey, 2026-11-29).
+    local in_crew, crew = false, {}
     local function walk(x, depth)
         if depth > 30 or not (x and x:IsValid()) or not screen.shown(x) or x:IsA(BTN) then return end
         local ok, txt = pcall(function() return x:GetText():ToString() end)
@@ -1726,6 +1731,7 @@ local function battle_result(_, path)
             elseif section and name ~= "CombatHeroSelectionHeader" and name ~= "TextBlock_103"
                 and name ~= "TextBlock_1" and name ~= "SplitRewards" then
                 table.insert(lists[section], t)
+                if in_crew and section == "Injuries" then crew[#lists[section]] = true end
             end
             return
         end
@@ -1733,7 +1739,12 @@ local function battle_result(_, path)
             local tree = x.WidgetTree
             if tree and tree:IsValid() and tree.RootWidget then walk(tree.RootWidget, depth + 1) end
         elseif x:IsA(PANEL) then
+            local was = in_crew
+            local ok_n, bn = pcall(function() return x:GetFName():ToString() end)
+            if ok_n and bn == "VerticalBox_InjuredCrew" then in_crew = true
+            elseif ok_n and bn == "VerticalBox_InjuredHeroes" then in_crew = false end
             for i = 0, x:GetChildrenCount() - 1 do walk(x:GetChildAt(i), depth + 1) end
+            in_crew = was
         end
     end
     walk(w, 0)
@@ -1752,6 +1763,27 @@ local function battle_result(_, path)
     end
     local out = { "Combat result: " .. (outcome or require("tr").word("over")) }
     if hull then out[#out + 1] = "Hull status " .. hull .. "%" end
+    -- Injuries last: what to act on (gained, damaged rooms) came after 14
+    -- names (Casey's play, 2026-11-29).
+    local last = {}
+    for i = #order, 1, -1 do
+        if order[i] == "Injuries" then table.remove(order, i); last[#last + 1] = "Injuries" end
+    end
+    for _, s in ipairs(last) do order[#order + 1] = s end
+    -- Heroes and crew apart, by box, when the game's own counts agree. An
+    -- empty box can hold the game's "None" item (ShowInjuredCrew adds one,
+    -- GPT review), so a box the summary says is empty is left out, and a
+    -- lone "None" before the summary came is never a crew name (Fable).
+    local split = nil
+    if lists["Injuries"] and next(crew) and damage and damage.heroes and damage.injured > 0 then
+        local heroes, men = {}, {}
+        for i, r in ipairs(lists["Injuries"]) do
+            if crew[i] then men[#men + 1] = r else heroes[#heroes + 1] = r end
+        end
+        if damage.crew == 0 then men = {} end
+        if damage.heroes == 0 then heroes = {} end
+        if #heroes == damage.heroes and #men == damage.crew then split = { heroes = heroes, men = men } end
+    end
     for _, s in ipairs(order) do
         -- With a count first: 22 injured names came with no hint of how many
         -- (Q Trial defeat, VM, 2026-10-14). "None" stays as it is.
@@ -1769,12 +1801,28 @@ local function battle_result(_, path)
             end
             for i, r in ipairs(names) do if seen[r] > 1 then names[i] = r .. " times " .. seen[r] end end
             out[#out + 1] = s .. ", " .. n .. ": " .. table.concat(names, ", ")
+        elseif s == "Injuries" and split then
+            -- Heroes by name, crew as a count, the crew's names after it.
+            -- Filled in the language here: a name with a full stop ("Dr.
+            -- Forra Gegen") cut the line pass's slot (GPT review).
+            local tr = require("tr")
+            local h, m = split.heroes, split.men
+            local total = #h + #m
+            if #m == 0 then
+                out[#out + 1] = s .. ", " .. total .. ": " .. table.concat(h, ", ")
+            elseif #h == 0 then
+                out[#out + 1] = tr.fill("Injuries, {n} crew: {s}", total, table.concat(m, ", "))
+            else
+                out[#out + 1] = tr.fill("Injuries, {n}: {s} and {n} crew", total, table.concat(h, ", "), #m)
+                out[#out + 1] = tr.fill("Crew: {s}", table.concat(m, ", "))
+            end
         elseif n > 0 and counted then out[#out + 1] = s .. ", " .. n .. ": " .. table.concat(lists[s], ", ")
         elseif n > 0 then out[#out + 1] = s .. ": " .. table.concat(lists[s], ", ") end
     end
     for k, s in ipairs(out) do out[k] = s:gsub("%.%s*$", "") end
     return table.concat(out, ". ") .. "."
 end
+M.battle_result = battle_result
 
 -- An away mission's header read "9,680.1. System. Ocampa" (2026-10-14): the
 -- label "System" (Population_1) goes with the system's name before it.
