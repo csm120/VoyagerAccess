@@ -1,5 +1,11 @@
 # New in Voyager Access
 
+## Monday November 30th 2026
+
+Version 0.4.11
+
+- Fixed: the game could close with "Fatal error" right after you opened a room window from the ship view. It happened rarely, after opening rooms like the Navigational Deflector or the Phaser Control Room. The mod now reads a room's description another way, so it no longer touches the part of the game that crashed. Rooms say the same things as before.
+
 ## Sunday November 29th 2026
 
 Version 0.4.10

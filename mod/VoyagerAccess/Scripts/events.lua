@@ -168,6 +168,20 @@ local function uncaptured()
     return n
 end
 
+-- An option's outcomes as a Lua list of { outcome = number, result =
+-- USTVResourceEventOptionResult }, copied out of the option's own field
+-- (OptionResults) before any game function is called: a precaution, so no
+-- game call runs while a returned map is being looped over (2026-11-30;
+-- tests/test_lua_returned_arrays.py). If the field cannot be read, the
+-- error reaches the caller (each is in a pcall), and the option's chances
+-- come from the hover fallback; no returned map is looped over (GPT
+-- review: its entries point into the game's map, 2026-11-30).
+local function results_of(o)
+    local out = {}
+    o.OptionResults:ForEach(function(k, v) out[#out + 1] = { outcome = k:get(), result = v:get() } end)
+    return out
+end
+
 -- The weights the game uses, asked directly: each result's
 -- GetWeight(option button, outcome) gave exactly what the hover sweep
 -- collects (firefly82's probe: 38/27/25/15 and 77/30, where the base
@@ -182,9 +196,9 @@ local function weights_from_game()
             local o = option_for(b, text_of(b.ChoiceButton_Text))
             if not (o and o:IsValid()) then error("no option for " .. text_of(b.ChoiceButton_Text):sub(1, 40)) end
             local list = {}
-            for k, v in pairs(o:GetOptionResults()) do
-                local t = k:get()
-                local w = v:get():GetWeight(b, t)
+            for _, e in ipairs(results_of(o)) do
+                local t = e.outcome
+                local w = e.result:GetWeight(b, t)
                 if type(w) ~= "number" then error("no weight") end
                 list[#list + 1] = { outcome = t, weight = w }
             end
@@ -352,8 +366,8 @@ local function hero_list(o, b, skill, best)
     local from_game = {}
     if got then for _, e in ipairs(got) do from_game[e.outcome] = e.weight end end
     local list, total = {}, 0
-    for k, v in pairs(o:GetOptionResults()) do
-        local t, r = k:get(), v:get()
+    for _, e in ipairs(results_of(o)) do
+        local t, r = e.outcome, e.result
         local w = r:GetHeroSkillAdjustedWeight(b, t, skill)
         if got then w = w + (from_game[t] or 0) - r:GetHeroSkillAdjustedWeight(b, t, best) end
         w = math.max(math.floor(w + 0.5), 0)
@@ -382,9 +396,9 @@ local function chances(o, b, hero)
             end
             return
         end
-        for k, v in pairs(o:GetOptionResults()) do
-            local outcome = k:get()
-            local weight = v:get().Weight
+        for _, e in ipairs(results_of(o)) do
+            local outcome = e.outcome
+            local weight = e.result.Weight
             if weight and weight > 0 then
                 list[#list + 1] = { outcome = outcome, weight = weight }
                 total = total + weight
@@ -431,10 +445,10 @@ local function room_names(o)
     ROOM_ENUM = ROOM_ENUM or StaticFindObject("/Script/STVoyager.ESTVRoomType")
     local names, seen = {}, {}
     pcall(function()
-        for k, v in pairs(o:GetOptionResults()) do
-            local outcome = k:get()
+        for _, res in ipairs(results_of(o)) do
+            local outcome = res.outcome
             if outcome <= 1 then   -- bonuses toward excellent or good
-                v:get().BonusWeight:ForEach(function(_, e)
+                res.result.BonusWeight:ForEach(function(_, e)
                     local t = e:get().RoomType
                     if t and t > 0 and not seen[t] then
                         seen[t] = true

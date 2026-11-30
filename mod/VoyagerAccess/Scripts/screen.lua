@@ -132,16 +132,20 @@ function M.walk(root, visit, opts)
         elseif opts.no_lists then
             return
         elseif CLS.L and w:IsA(CLS.L) then
-            -- A game array: ForEach, as elsewhere in the mod, and on its own
-            -- pcall so a failure here does not end the whole walk (Fable
-            -- review, 2026-10-21).
+            -- The entries in use, from the widget's own pool field, on its
+            -- own pcall so a failure here does not end the whole walk (Fable
+            -- review, 2026-10-21). A live field rather than looping over
+            -- GetDisplayedEntryWidgets() or GetAllEntries()'s returned value,
+            -- as a precaution (same entries, same order; reviewed
+            -- 2026-11-30; tests/test_lua_returned_arrays.py). The room window
+            -- crash of that day was in rooms.lua (module_list).
             local ok, err = pcall(function()
-                w:GetDisplayedEntryWidgets():ForEach(function(_, e) walk(e:get(), depth + 1) end)
+                w.EntryWidgetPool.ActiveWidgets:ForEach(function(_, e) walk(e:get(), depth + 1) end)
             end)
             if not ok then print("[VoyagerAccess] screen walk: list entries failed: " .. tostring(err) .. "\n") end
         elseif CLS.D and w:IsA(CLS.D) then
             local ok, err = pcall(function()
-                w:GetAllEntries():ForEach(function(_, e) walk(e:get(), depth + 1) end)
+                w.EntryWidgetPool.ActiveWidgets:ForEach(function(_, e) walk(e:get(), depth + 1) end)
             end)
             if not ok then print("[VoyagerAccess] screen walk: entry box failed: " .. tostring(err) .. "\n") end
         end

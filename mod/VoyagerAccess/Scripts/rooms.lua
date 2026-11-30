@@ -341,14 +341,16 @@ function M.serving_label(path)
                 if key and not texts[key] and mt[name] ~= "" then texts[key] = mt[name] end
             end
         end
-        -- USTVRoomManagementV2's module fields (as each_module below).
+        -- USTVRoomManagementV2's module fields (as each_module below):
+        -- collected first, read after the ForEach ends (see module_list).
+        local mods = {}
         for _, field in ipairs({ "PowerModules", "RoomInteractionModules", "CrewModules" }) do
             pcall(function()
-                win[field]:ForEach(function(_, e)
-                    local m = e:get()
-                    if m and m:IsValid() then pcall(from_module, m) end
-                end)
+                win[field]:ForEach(function(_, e) mods[#mods + 1] = e:get() end)
             end)
+        end
+        for _, m in ipairs(mods) do
+            if m and m:IsValid() then pcall(from_module, m) end
         end
         for key = 1, 3 do
             if texts[key] then label = label .. ". " .. texts[key] end
@@ -1276,15 +1278,25 @@ end
 -- The room window's modules, from its own fields (USTVRoomManagementV2:
 -- PowerModules, RoomInteractionModules, CrewModules), not by searching the
 -- game: calls fn(module) for each valid one.
+-- The modules are collected first and fn runs after every ForEach has
+-- ended: reading a module's field inside UE4SS's ForEach callback
+-- (w.DescriptionText) is where the game closed after a room window opened,
+-- twice (UE4SS.dll+0x406ec1 in FFieldClassVariant::GetFName; both dumps
+-- have "DescriptionText" on the crashing stack; 2026-10-23 Phaser Control
+-- Room, 2026-11-30 Navigational Deflector). tests/test_lua_foreach_bodies.py.
 local MODULE_FIELDS = { "PowerModules", "RoomInteractionModules", "CrewModules" }
-local function each_module(win, fn)
+local function module_list(win)
+    local mods = {}
     for _, field in ipairs(MODULE_FIELDS) do
         pcall(function()
-            win[field]:ForEach(function(_, e)
-                local m = e:get()
-                if m and m:IsValid() then fn(m) end
-            end)
+            win[field]:ForEach(function(_, e) mods[#mods + 1] = e:get() end)
         end)
+    end
+    return mods
+end
+local function each_module(win, fn)
+    for _, m in ipairs(module_list(win)) do
+        if m and m:IsValid() then fn(m) end
     end
 end
 
@@ -1322,7 +1334,11 @@ function M.window_text(path)
     if win and win:IsValid() then
         each_module(win, function(w)
             if w:GetClass():GetFName():ToString() == "WBP_RoomDescriptionModule_C" and screen.shown(w, win) then
-                local d = plain(text_of(w.DescriptionText))
+                -- From the module's own widget tree by text name, as the Mess
+                -- Hall's modules above: not the w.DescriptionText lookup
+                -- that crashed (module_list).
+                local mp = path_of(w)
+                local d = mp and texts_under(mp, w).DescriptionText or ""   -- already plain
                 if d ~= "" then out[#out + 1] = d end
             end
         end)
