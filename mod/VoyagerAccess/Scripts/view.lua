@@ -128,13 +128,23 @@ end
 -- A sighted player sees the bar fill and turn to its paused look; the N list
 -- said only "Research", and Casey did not know his research was running
 -- (2026-11-25). The bar shows no name, so none is said (parity rule).
-local function bar_words(btn, active_border, active_bar, paused_border, paused_bar)
+-- own: each bar judged up to the Research button, not above it (the tech
+-- tree covers the navigation bar, and R said no percent; Casey,
+-- 2026-12-01). The bar's own visibility alone was not enough: with nothing
+-- researching it said "in progress, -100%" (VM, 2026-12-01).
+local function bar_words(btn, active_border, active_bar, paused_border, paused_bar, own)
     local screen = require("screen")
+    local function vis(w)
+        if own then return screen.shown(w, btn) end
+        return screen.shown(w)
+    end
     local function shown_pct(border, bar)
         local ok, pct = pcall(function()
             local b, p = btn[border], btn[bar]
-            if not (b and b:IsValid() and screen.shown(b) and p and p:IsValid() and screen.shown(p)) then return nil end
-            return math.floor(p.Percent * 100 + 0.5)
+            if not (b and b:IsValid() and vis(b) and p and p:IsValid() and vis(p)) then return nil end
+            local v = p.Percent
+            if type(v) ~= "number" or v ~= v or v < 0 or v > 1.0001 then return nil end
+            return math.floor(v * 100 + 0.5)
         end)
         return ok and pct or nil
     end
@@ -145,12 +155,12 @@ local function bar_words(btn, active_border, active_bar, paused_border, paused_b
     return nil
 end
 
-function M.research_progress(btn)
+function M.research_progress(btn, own)
     if not (btn and btn:IsValid()) then return nil end
     local out = {}
-    local r = bar_words(btn, "Border_inProgress", "ResearchBar_active", "Border_paused", "ResearchBar_paused")
+    local r = bar_words(btn, "Border_inProgress", "ResearchBar_active", "Border_paused", "ResearchBar_paused", own)
     if r then out[#out + 1] = r end
-    local a = bar_words(btn, "AnalysisBorder_inProgress", "AnalysisBar_active", "AnalysisBorder_paused", "AnalysisBar_paused")
+    local a = bar_words(btn, "AnalysisBorder_inProgress", "AnalysisBar_active", "AnalysisBorder_paused", "AnalysisBar_paused", own)
     if a then out[#out + 1] = "analysis " .. a end
     if #out == 0 then return nil end
     return table.concat(out, ", ")
@@ -161,7 +171,8 @@ end
 function M.research_now()
     local bar = nav_bar()
     if not bar then return nil end
-    local ok, s = pcall(function() return M.research_progress(bar.ResearchButton) end)
+    -- Behind the tech tree, so by the bars' own visibility.
+    local ok, s = pcall(function() return M.research_progress(bar.ResearchButton, true) end)
     return ok and s or nil
 end
 

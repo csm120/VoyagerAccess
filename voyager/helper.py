@@ -405,11 +405,29 @@ class KeyEvents:
     Nothing here decides what reaches the game: every event is passed on.
     """
 
-    def __init__(self, game_in_front, now=None):
+    def __init__(self, game_in_front, now=None, is_down=None):
         self.game_in_front = game_in_front
         self.now = now or (lambda: time.strftime("%H:%M:%S") + ".%03d" % (int(time.time() * 1000) % 1000))
         self.down = {}      # vk -> [event time ms, logged, repeats]
         self.buttons = {}   # button -> event time ms
+        # Windows' own state of a key (GetAsyncKeyState): a modifier whose
+        # release never reached the hook was named on every later key
+        # ("E down with Ctrl" after Ctrl+F11; Casey's play, 2026-12-01).
+        self.is_down = is_down
+
+    def _drop_released_modifiers(self):
+        if not self.is_down:
+            return
+        # Not Insert or Caps Lock: a screen reader swallows them, so Windows
+        # may call them up while held, and NVDA+R became a bare R (GPT
+        # review, 2026-12-01).
+        for vk in list(self.down):
+            if SIDED.get(vk, vk) in (VK_SHIFT, VK_CONTROL, VK_MENU):
+                try:
+                    if not self.is_down(vk):
+                        del self.down[vk]
+                except Exception:
+                    pass
 
     def _held(self):
         held = {SIDED.get(vk, vk) for vk in self.down}
@@ -433,6 +451,7 @@ class KeyEvents:
             if vk in self.down:
                 self.down[vk][2] += 1
                 return [], None
+            self._drop_released_modifiers()
             mods = self._modifier_words(vk)
             self.down[vk] = [ms, front, 0]
             if not front:
@@ -789,7 +808,9 @@ def _input_hooks():
     more than once), or None when Windows would not take them."""
     global _hooks
     if _hooks is None:
-        h = InputHooks(KeyEvents(FrontWindow()))
+        gaks = ctypes.windll.user32.GetAsyncKeyState
+        gaks.restype = ctypes.c_ushort
+        h = InputHooks(KeyEvents(FrontWindow(), is_down=lambda vk: bool(gaks(vk) & 0x8000)))
         _hooks = h if h.start() else False
     return _hooks or None
 

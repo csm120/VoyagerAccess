@@ -4228,6 +4228,34 @@ end
 
 -- A map detail panel Escape is closing: { paths = set, key } (M.install).
 local details_wait = nil
+-- Defend Bow, Starboard, Aft, Port: Voyager's shield on that side (Casey,
+-- 2026-12-01). Battle wheels are read through the window button list, so
+-- the label is where it goes; radial_focus never sees these segments (GPT
+-- and Fable reviews, 2026-12-01).
+-- The class is checked first: label_for runs for every button in every
+-- window, and the battle panel lookup is not free (Fable re-review).
+function M.with_defend_shield(label, b)
+    local okc, cls = pcall(function() return b:GetClass():GetFName():ToString() end)
+    if not (okc and cls == "WBP_RadialButtonCombatDefense_C") then return label end
+    local ok, s = pcall(function()
+        local c = require("combat")
+        return c.defense_suffix(b, c.player_view())
+    end)
+    if ok and type(s) == "string" and s ~= "" then
+        if not label or label == "" then label = M.radial_label(b) end
+        if label and label ~= "" and not label:find(s, 1, true) then
+            label = label:gsub("^([^%.]+)", function(head) return head .. s end, 1)
+        end
+    end
+    return label
+end
+do
+    local base_label_for = label_for
+    label_for = function(b, path)
+        return M.with_defend_shield(base_label_for(b, path), b)
+    end
+end
+
 function M.install()
     local keys = require("keys")
     require("popups").on_read(function(_, cls)

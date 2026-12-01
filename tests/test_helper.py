@@ -396,6 +396,31 @@ class KeyEventsTests(unittest.TestCase):
         self.assertEqual(names, [])
         self.assertEqual(line, "T R down with Insert")
 
+    def test_modifier_whose_release_was_missed_is_dropped(self):
+        # Casey's play, 2026-12-01: after Ctrl+F11 every key was logged
+        # "with Ctrl" (V, J, Enter, E): the Ctrl release never reached the
+        # hook. Windows' own key state says it is up, so it is not named.
+        from voyager.helper import KeyEvents
+        physically = {0xA2: False}
+        ev = KeyEvents(lambda: True, now=lambda: "T", is_down=lambda vk: physically.get(vk, True))
+        ev.key(0xA2, True, 0, False)            # Left Ctrl, release missed
+        names, line = ev.key(0x45, True, 10, False)   # E
+        self.assertEqual(line, "T E down")
+        # Negative twin: a Ctrl really held is still named.
+        physically[0xA2] = True
+        ev.key(0xA2, True, 20, False)
+        self.assertEqual(ev.key(0x46, True, 30, False)[1], "T F down with Ctrl")
+
+    def test_screen_reader_key_is_kept_even_if_windows_says_up(self):
+        # GPT review, 2026-12-01: NVDA swallows Insert, so Windows may call
+        # it up while it is held; dropping it made NVDA+R a bare R press.
+        from voyager.helper import KeyEvents, player_press
+        ev = KeyEvents(lambda: True, now=lambda: "T", is_down=lambda vk: False)
+        ev.key(VK_INSERT, True, 0, False)
+        names, line = ev.key(VK["r"], True, 10, False)
+        self.assertEqual((names, line), ([], "T R down with Insert"))
+        self.assertFalse(player_press(names, line))
+
     def test_ctrl_f12_still_reaches_the_mod(self):
         self.ev.key(0xA2, True, 0, False)        # Left Ctrl
         self.assertEqual(self.ev.key(VK["f12"], True, 5, False)[0], ["ctrl+f12"])

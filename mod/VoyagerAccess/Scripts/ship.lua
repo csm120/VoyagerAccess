@@ -689,11 +689,24 @@ local function action_line(desc, key, hold)
     if key and hold then key = require("tr").fill("Hold {s}", key) end
     return key and (key .. ": " .. desc) or desc
 end
+-- A repair with no free work team: E does nothing, and the game's panel
+-- still says "REPAIR 4" (the top bar shows the teams as 000/002). Casey's
+-- play, 2026-12-01; heard in the VM with 0 of 2 teams free. The words are
+-- the mod's existing "No available work team".
+function M.no_team_note(action_name, free)
+    if action_name ~= "IA_SideView_RepairRoom" or type(free) ~= "number" or free > 0 then return "" end
+    return ". " .. "No available work team"
+end
+local function free_work_teams()
+    local ok, n = pcall(function() return FindFirstOf("STVHeroManager"):GetUnassignedWorkTeamsAmount() end)
+    return ok and n or nil
+end
 local function quick_action_text()
     local a = hover_action
     if not a then return nil end
     local out = {}
     local first = action_line(a.desc, a.key, a.hold)
+    local note = M.no_team_note(a.name, a.name == "IA_SideView_RepairRoom" and free_work_teams() or nil)
     if first then
         local costs = {}
         -- In English the game's id was said as it is: "1 BioNeuralGelPack" (demo,
@@ -709,7 +722,7 @@ local function quick_action_text()
             end
             costs[#costs + 1] = c.n .. " " .. name
         end
-        out[#out + 1] = first .. (#costs > 0 and (", " .. table.concat(costs, ", ")) or "")
+        out[#out + 1] = first .. (#costs > 0 and (", " .. table.concat(costs, ", ")) or "") .. note
     end
     for _, m in ipairs(a.more or {}) do
         local line = action_line(m.desc, m.key, m.hold)
@@ -1289,6 +1302,7 @@ local function install_hover(path)
             local a = qa:get()
             if a and a:IsValid() then
                 action.desc = a.ActionDescription:ToString()
+                pcall(function() action.name = a:GetFName():ToString() end)
                 action.key = key_for(a)
                 action.hold = held_action(a)
             end

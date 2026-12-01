@@ -1369,6 +1369,26 @@ function M.shield_suffix(n, frac)
     if type(n) == "number" and p then return ", shield " .. p .. "%" end
     return ""
 end
+-- Defend Bow, Starboard, Aft, Port: Voyager's own shield on that side
+-- (Casey, 2026-12-01: the attack wheel said shields, the Defensive Actions
+-- page did not). view is the player's panel; nil when not in battle.
+function M.defense_suffix(b, view)
+    local out = ""
+    pcall(function()
+        if b:GetClass():GetFName():ToString() ~= "WBP_RadialButtonCombatDefense_C" then return end
+        local side = M.SECTION_SHIELD[b["Section Location"]]
+        local sw = side and view and view["Shield_" .. side]
+        if not (sw and sw:IsValid()) then return end
+        local n = tonumber((plain(text_of(sw.TXT_SHIELD)):gsub(",", "")))
+        local okf, f = pcall(function() return sw.shieldValue end)
+        out = M.shield_suffix(n, okf and f or nil)
+    end)
+    return out
+end
+function M.player_view()
+    local ok, v = pcall(function() return main().PlayerView end)
+    return ok and v or nil
+end
 local function shield_frac(sw)
     local ok, v = pcall(function() return sw.shieldValue end)
     if ok and M.shield_pct_of(v) then return v end

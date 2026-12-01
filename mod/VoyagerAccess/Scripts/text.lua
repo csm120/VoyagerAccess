@@ -285,6 +285,19 @@ function M.prep(s)
     -- line must start like a sentence (capital, then lowercase), so a label
     -- wrapped in capitals still stays joined.
     s = s:gsub("(%u)[ \t]*\r?\n[\r\n%s]*(%u%l)", "%1. %2")
+    -- A goal's count in brackets, then the next goal: "Increase COMBAT
+    -- POWER (95/110) / Find a way to repair the warp core" ran on (Casey's
+    -- play, 2026-12-01).
+    -- Also "I " and an accented capital (GPT review, 2026-12-01: "I need",
+    -- "Évitez"); a label wrapped in capitals stays joined.
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(%u%l)", "). %1")
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(I )", "). %1")
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(\195[\128-\158]%l)", "). %1")
+    -- Russian capitals (А to Я, Ё) and Polish ones (Ą Ć Ę Ł Ń Ś Ź Ż; Fable
+    -- re-review, 2026-12-01).
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(\208[\129\144-\175])", "). %1")
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(\196[\132\134\152])", "). %1")
+    s = s:gsub("%)[ \t]*\r?\n[\r\n%s]*(\197[\129\131\154\185\187])", "). %1")
     -- The heading is usually in a style tag: "<Headline>PLASMA STORM</>" then
     -- the break (Sensor Alert, VM, 2026-10-17).
     s = s:gsub("(%u)(</%w*>)[ \t]*\r?\n[\r\n%s]*(%u%l)", "%1.%2 %3")

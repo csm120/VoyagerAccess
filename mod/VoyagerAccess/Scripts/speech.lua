@@ -177,6 +177,12 @@ function M.say(text, interrupt, built)
         text = text:gsub("(" .. word .. "[ \t\r\n\f\v\194\160]+)([0-9]+)", function(w, d) return w .. spaced(d) end)
     end
     text = text:gsub("(\231\148\159\229\145\189\228\189\147)([0-9]+)", function(w, d) return w .. spaced(d) end)
+    -- Wolf 359, the battle (Casey's play, 2026-12-01: read as a number), in
+    -- the forms the game's languages write it (GPT review, 2026-12-01).
+    text = text:gsub("%f[%a](Wolf[ \t\194\160]+)359%f[^0-9]", "%13 5 9")
+    for _, w in ipairs({ "Волке ", "ウルフ", "沃尔夫" }) do
+        text = text:gsub(w .. "359%f[^0-9]", w .. "3 5 9")
+    end
     text = text:gsub("%f[0-9A-Za-z]([A-Z][A-Z][A-Z]?)%-([0-9]+)%-?([A-Z]?)%f[^0-9A-Za-z]", function(p, d, l)
         return p .. " " .. spaced(d) .. (l ~= "" and (" " .. l) or "")
     end)

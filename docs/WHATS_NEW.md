@@ -1,5 +1,16 @@
 # New in Voyager Access
 
+## Tuesday December 1st 2026
+
+Version 0.4.13
+
+- New: in battle, each side on the defend page of the order wheel says Voyager's shield on that side, like "Defend Bow, shield 100%" or "Defend Port, shield down", the way the attack page already does for the enemy.
+- New: when every work team is busy, a room's repair line says so, like "Hold E: Repair, 18 Duranium. No available work team." Before, E seemed to do nothing in that case, because the game won't start a repair without a free team.
+- Fixed: in the tech tree, the research line that R and the opening say now has its percentage, like "Researching Small Battery Compartment, 30%", as N's Research line does.
+- Fixed: Wolf 359 is read as "Wolf 3 5 9", in every language the game has.
+- Fixed: in the objectives list, a goal ending with a count in brackets, like "(95 of 110)", now has a pause before the next goal.
+- Fixed: the input log (Ctrl+F11) no longer says every key was pressed with Ctrl.
+
 ## Monday November 30th 2026
 
 Version 0.4.12
