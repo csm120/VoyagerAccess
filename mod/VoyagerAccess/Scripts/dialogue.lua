@@ -1100,9 +1100,17 @@ function M.continue()
         elsewhere = why ~= nil
         if elsewhere then return end
         -- Map markers and room prompts are windows too and always up.
+        -- Any window other than an away mission's panel names the reason,
+        -- whatever the order (GPT review, 2026-11-30): retry_line keeps the
+        -- retry only when that panel is the one window up.
         for _, p in ipairs(require("popups").open_windows()) do
             if not p:find("WBP_PoiEventWidget_C", 1, true) and not p:find("RoomPrompt", 1, true) then
-                elsewhere, why = true, "window " .. tostring(p:match("([^%.]+)$"))
+                local this = "window " .. tostring(p:match("([^%.]+)$"))
+                local away = p:find("WBP_AwayMissionDetailView_C", 1, true) ~= nil
+                if not elsewhere or (why and why:find("WBP_AwayMissionDetailView_C", 1, true) and not away) then
+                    why = this
+                end
+                elsewhere = true
             end
         end
     end)
@@ -1121,13 +1129,18 @@ function M.continue()
         stuck.count = 0
         speech.say("This line does not move on with Enter. Shift+Enter skips to the next choice.", true)
     end
-    send_continue((not elsewhere) and line or nil)
+    -- With an away mission's panel up (retry_line), the held-line hint below
+    -- runs too: twice in Casey's play (2026-11-30) the first Enter 3 to 4 s
+    -- after a mission's reward was taken by nothing and said nothing; the
+    -- next one, 5 to 6 s later, moved the line on.
+    local watch = M.retry_line(why, line)
+    send_continue(watch)
     -- The game can hold a finished line and ignore Enter for minutes (a
     -- scripted moment: Chardis's "They're here!", about three minutes,
     -- Casey's play, 2026-11-08), and the key said nothing. Casey,
     -- 2026-11-09: say so. Only when the same line is still up M.HELD_MS
     -- later, nothing was said since and no other key was pressed.
-    if elsewhere or not line then return end
+    if not watch then return end
     local okk, keys = pcall(require, "keys")
     local key_at = okk and keys.key_count or nil
     ExecuteInGameThreadWithDelay(M.HELD_MS, function()
@@ -1148,6 +1161,17 @@ function M.continue()
             end
         end)
     end)
+end
+
+-- The line the dropped-tap check (send_continue) watches, or nil for none.
+-- With an away mission's result over the conversation, Enter still moves the
+-- line on (both of Casey's Enters went to continue, the second moved it,
+-- 2026-11-30), so a tap dropped there is sent again; any other window, a
+-- choice or other focus: no retry, as before.
+function M.retry_line(why, line)
+    if why == nil then return line end
+    if why:find("WBP_AwayMissionDetailView_C", 1, true) then return line end
+    return nil
 end
 
 -- How long after Enter a line still up counts as held. 1.2 s said it before

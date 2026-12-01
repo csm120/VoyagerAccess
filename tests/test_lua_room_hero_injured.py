@@ -64,6 +64,9 @@ class RoomHeroInjuredTests(unittest.TestCase):
         self.lua.execute(STUBS)
         self.M = self.lua.execute("return (require('rooms'))")
         self.M.skills_of = lambda sheet: ""
+        # The card's parts by name (rooms.parts_of walks a real widget tree):
+        # the stub card's own fields stand in for its parts.
+        self.lua.execute("local r = require('rooms'); r.parts_of = function(o) return o or {} end")
         self.lua.globals().no_texts(self.M)
 
     def test_german_injured_hero_is_said_injured(self):

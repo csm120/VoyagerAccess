@@ -123,14 +123,20 @@ local function dispatch()
             -- pressed before something went wrong (the crumb keeps only the
             -- last one; outside review, 2026-10-17).
             print("[VoyagerAccess] key: " .. name .. "\n")
+            -- Tab is the game's key (change target in battle; focus moves
+            -- elsewhere): only its time is kept, for combat's target line
+            -- (Casey's play, 2026-11-30). Not one of the mod's keys, so it
+            -- counts and runs as no mod key does.
+            local is_tab = name == "tab"
+            if is_tab then M.tab_at = os.clock() end
             -- Real keys only: a "cmd:" line counted here stopped the event
             -- chance sweep as if the player had pressed a key (merge with
             -- firefly82's patch, 2026-10-21).
-            if not command then
+            if not command and not is_tab then
                 M.key_count = M.key_count + 1
                 M.prev_key_at, M.key_at = M.key_at, os.clock()
             end
-            local fn = handlers[name]
+            local fn = (not is_tab) and handlers[name] or nil
             -- A tutorial stays open until Enter now (Casey, 2026-10-23):
             -- the moving keys say so instead of acting behind it.
             if fn and TUTORIAL_KEYS[name] then

@@ -175,10 +175,19 @@ end
 
 -- "BioneuralGelPack" in the room configs (VM, 2026-10-16); the others read
 -- as the centre has them ("50 Duranium").
-local function res_name(name)
-    if name:lower() == "bioneuralgelpack" then return "bio-neural gel packs" end
+-- n: the amount, for "1 bio-neural gel pack" ("1 bio-neural gel packs" in
+-- Casey's play, 2026-11-30); the singular is a lone word, translated here.
+local function res_name(name, n)
+    if name:lower() == "bioneuralgelpack" then
+        if n == 1 then
+            local ok, w = pcall(function() return require("tr").word("bio-neural gel pack") end)
+            return (ok and type(w) == "string") and w or "bio-neural gel pack"
+        end
+        return "bio-neural gel packs"
+    end
     return (name:gsub("(%l)(%u)", "%1 %2"))
 end
+M.res_name = res_name
 
 local function shortages(cfg, rm, field)
     local short = {}
@@ -279,11 +288,56 @@ end
 -- researched check that ran counts: a failed call said "Research ..." on
 -- every refused upgrade (Fable review, 2026-11-29). The build ring skips
 -- the check (no_check): its lock is the missing technology already.
+-- A technology the tree still shows as "???" is not named (Casey,
+-- 2026-11-30, his option 2: a sighted player cannot find it by name
+-- either). The tree's entries (WBP_TechWidget_C) keep the real name in
+-- TechName and say bObfuscate (probe in Casey's game: "Astrometrics Lab",
+-- hidden). Read live from the game each time, as what is hidden changes
+-- with research (Casey); kept 0.5 s and rebuilt when the entries change in
+-- number, as the build ring asks once per room. No entries yet (the tree
+-- not opened this session): nothing known, so the technology is named.
+M.HIDDEN = "not yet revealed"
+local hidden_map, hidden_at, hidden_n = nil, -100, -1
+local function hidden_names()
+    local list = FindAllOf("WBP_TechWidget_C") or {}
+    if hidden_map and #list == hidden_n and os.clock() - hidden_at < 0.5 then return hidden_map end
+    local map = {}
+    for _, w in ipairs(list) do
+        pcall(function()
+            if w:IsValid() and not w:GetFullName():find("Default__", 1, true) then
+                local n = clean(w.TechName:ToString())
+                if n ~= "" then
+                    -- Revealed wins: a technology never goes back to hidden,
+                    -- and a leftover entry from an earlier opening may still
+                    -- say hidden (Fable review, 2026-11-30).
+                    if w.bObfuscate == true then
+                        if map[n] == nil then map[n] = true end
+                    else
+                        map[n] = false
+                    end
+                end
+            end
+        end)
+    end
+    hidden_map, hidden_at, hidden_n = map, os.clock(), #list
+    return map
+end
+
 local function to_research(t, e, name, no_check)
-    if no_check then return named(t, name) end
-    local ok, done = pcall(function() return t:IsTechAlreadyResearched(e.NameTag) end)
-    if not ok or done ~= false then return false end
+    if not no_check then
+        local ok, done = pcall(function() return t:IsTechAlreadyResearched(e.NameTag) end)
+        if not ok or done ~= false then return false end
+    end
+    if hidden_names()[name] then return M.HIDDEN end
     return named(t, name)
+end
+
+-- The words after the reason: "Research Bio Laboratory, Science", or "Not
+-- yet revealed" for a hidden technology.
+function M.research_words(tech)
+    if tech == M.HIDDEN then return "Not yet revealed" end
+    local ok, s = pcall(function() return require("tr").fill("Research {s}", tech) end)
+    return (ok and s) or ("Research " .. tech)
 end
 
 -- The technology a room config needs, by its own tag (RequiredAbilityToBuild
@@ -417,7 +471,7 @@ function M.ring_text(b)
     -- focus.lua can still put the game's words in the reason's place.
     local tech = nil
     if why == "Missing technology" then tech = M.tech_for_config(cfg, true) or M.missing_tech(parts[1]) end
-    if tech then parts[#parts + 1] = require("tr").fill("Research {s}", tech) end
+    if tech then parts[#parts + 1] = M.research_words(tech) end
     -- Construction (right after the reason), then the fit and the place
     -- (check is the part after Construction), effect, operation, then
     -- the description (Casey,
@@ -429,7 +483,7 @@ function M.ring_text(b)
     local build = {}
     cfg.RequiredResourcesToBuild:ForEach(function(_, e)
         local r = e:get()
-        build[#build + 1] = r.ResourceAmount .. " " .. res_name(r.ResourceName:ToString())
+        build[#build + 1] = r.ResourceAmount .. " " .. res_name(r.ResourceName:ToString(), r.ResourceAmount)
     end)
     local wt, cy = cfg.RequiredWorkTeamsToBuild, cfg.CyclesToBuild
     build[#build + 1] = wt .. (wt == 1 and " work team" or " work teams")

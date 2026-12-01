@@ -82,6 +82,43 @@ class ShieldHalfTests(unittest.TestCase):
     def test_unknown_is_quiet(self):
         self.assertFalse(self.M.shield_half(None, 40))
 
+    # Casey, 2026-11-30: each system in the attack wheel says its side's
+    # shield, so a system behind a downed shield is found without I twice.
+    def test_wheel_shield_suffix(self):
+        self.assertEqual(self.M.shield_suffix(0, 0.0), ", shield down")
+        self.assertEqual(self.M.shield_suffix(0, None), ", shield down")
+        self.assertEqual(self.M.shield_suffix(27, 0.4925), ", shield 49%")
+        self.assertEqual(self.M.shield_suffix(55, 1.0), ", shield 100%")
+
+    def test_wheel_shield_suffix_unknown_says_nothing(self):
+        self.assertEqual(self.M.shield_suffix(None, None), "")
+        self.assertEqual(self.M.shield_suffix(30, None), "")
+        self.assertEqual(self.M.shield_suffix(30, 1200.0), "")
+
+    def tr_line(self, culture, english):
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        lua.execute('''
+            function StaticFindObject()
+                return { GetCurrentCulture = function() return { ToString = function() return culture end } end,
+                         IsValid = function() return true end }
+            end
+        ''')
+        lua.globals().culture = culture
+        return lua.execute("return (require('tr')).apply(...)", english)
+
+    def test_wheel_line_translated(self):
+        self.assertEqual(self.tr_line("de", "Engines, starboard, 14 health, shield down"),
+                         "Engines, Steuerbord, 14 Zustand, Schild ausgefallen")
+        self.assertIn("Schild 49%", self.tr_line("de", "Engines, starboard, 14 health, shield 49%"))
+        self.assertIn("bouclier 49 %", self.tr_line("fr", "Engines, starboard, 14 health, shield 49%"))
+
+    def test_wheel_section_to_shield_widget(self):
+        # ESTVSectionLocation 0 bow, 1 starboard, 2 aft, 3 port, 4 middle.
+        side = self.M.SECTION_SHIELD
+        self.assertEqual((side[0], side[1], side[2], side[3]), ("Front", "Right", "Back", "Left"))
+        self.assertIsNone(side[4])
+
 
 if __name__ == "__main__":
     unittest.main()

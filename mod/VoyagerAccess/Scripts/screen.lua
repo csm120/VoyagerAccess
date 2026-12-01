@@ -134,18 +134,19 @@ function M.walk(root, visit, opts)
         elseif CLS.L and w:IsA(CLS.L) then
             -- The entries in use, from the widget's own pool field, on its
             -- own pcall so a failure here does not end the whole walk (Fable
-            -- review, 2026-10-21). A live field rather than looping over
-            -- GetDisplayedEntryWidgets() or GetAllEntries()'s returned value,
-            -- as a precaution (same entries, same order; reviewed
-            -- 2026-11-30; tests/test_lua_returned_arrays.py). The room window
-            -- crash of that day was in rooms.lua (module_list).
+            -- review, 2026-10-21). Reading EntryWidgetPool.ActiveWidgets here
+            -- instead (a precaution, 2026-11-30) was undone the same evening:
+            -- the game crashed within a second of a Hydroponics Bay window
+            -- opening, as the mod read a list item there (Casey's play,
+            -- logs\crash-20261130-hydroponics). The returned arrays below
+            -- are the code that ran without such a crash since 2026-10-21.
             local ok, err = pcall(function()
-                w.EntryWidgetPool.ActiveWidgets:ForEach(function(_, e) walk(e:get(), depth + 1) end)
+                w:GetDisplayedEntryWidgets():ForEach(function(_, e) walk(e:get(), depth + 1) end) -- returned-copy-ok
             end)
             if not ok then print("[VoyagerAccess] screen walk: list entries failed: " .. tostring(err) .. "\n") end
         elseif CLS.D and w:IsA(CLS.D) then
             local ok, err = pcall(function()
-                w.EntryWidgetPool.ActiveWidgets:ForEach(function(_, e) walk(e:get(), depth + 1) end)
+                w:GetAllEntries():ForEach(function(_, e) walk(e:get(), depth + 1) end) -- returned-copy-ok
             end)
             if not ok then print("[VoyagerAccess] screen walk: entry box failed: " .. tostring(err) .. "\n") end
         end

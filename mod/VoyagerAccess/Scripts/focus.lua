@@ -734,7 +734,7 @@ function M.radial_focus(b, path)
                 -- The technology to research goes with it, so it still comes
                 -- after the game's reason ("Bio Laboratory. Research Bio
                 -- Laboratory, Science" came first; Fable review, 2026-11-29).
-                local research = ring.tech and require("tr").fill("Research {s}", ring.tech) or nil
+                local research = ring.tech and require("construction").research_words(ring.tech) or nil
                 if not hovered and not keep_why and ring_hooked and ring.why and not ring.why:find("^Missing resources") then
                     text = text:gsub("%s*" .. ring.why:gsub("%p", "%%%0") .. "%.?", "", 1)
                     if research then text = text:gsub("%s*" .. research:gsub("%p", "%%%0") .. "%.?", "", 1) end

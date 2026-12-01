@@ -449,6 +449,50 @@ function M.paused_text(w)
     return s
 end
 
+-- The target's place in the enemy list, "2 of 3" (Casey, 2026-11-30: "when
+-- tabbing through ships it would be helpful to hear 1 of 1, 1 of 2").
+-- rows: { i = screen order, name, selected }. The ship's name decides when
+-- it is unique (the targeted mark can lag a tick behind the game's target
+-- event); otherwise the targeted mark among those of that name, or the mark
+-- alone. nil when there is no list.
+function M.position_of(rows, name)
+    local list = {}
+    for _, r in ipairs(rows) do list[#list + 1] = r end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return a.i < b.i end)
+    local named, marked = {}, nil
+    for k, r in ipairs(list) do
+        if r.name == name then named[#named + 1] = k end
+        if r.selected then marked = k end
+    end
+    local at = nil
+    if #named == 1 then at = named[1]
+    elseif #named > 1 then
+        for _, k in ipairs(named) do if list[k].selected then at = k end end
+    else at = marked end
+    if not at then return nil end
+    return at .. " of " .. #list
+end
+
+-- The rows of the enemy list as shown, for position_of. By name through the
+-- widget tree (rooms.parts_of), not the entry's Blueprint fields.
+local function target_rows()
+    local rows = {}
+    for _, e in ipairs(FindAllOf("WBP_TGT_ENTRY_C") or {}) do
+        if live(e) and screen.shown(e) then
+            pcall(function()
+                local p = require("rooms").parts_of(e)
+                local n = title(plain(text_of(p.TGT_Name)))
+                if n == "" then return end
+                local i = 0
+                pcall(function() i = e:GetParent():GetChildIndex(e) end)
+                rows[#rows + 1] = { i = i, name = n, selected = p.selected_border ~= nil }
+            end)
+        end
+    end
+    return rows
+end
+
 -- The enemy list beside the target panel (WBP_TGT_ENTRY: TGT_Name, and
 -- selected_border on the targeted one), e.g. the Kazon Carrier with Support
 -- Vessels Alpha and Beta. Tab moves the target through it.
@@ -457,9 +501,11 @@ function M.enemies()
     for _, e in ipairs(FindAllOf("WBP_TGT_ENTRY_C") or {}) do
         if live(e) and screen.shown(e) then
             pcall(function()
-                local n = plain(text_of(e.TGT_Name))
+                -- By name through the tree, as target_rows (Fable review).
+                local p = require("rooms").parts_of(e)
+                local n = plain(text_of(p.TGT_Name))
                 if n == "" then return end
-                if screen.shown(e.selected_border) then n = n .. ", targeted" end
+                if p.selected_border then n = n .. ", targeted" end
                 -- A ship that gave up keeps its line with a flag beside it;
                 -- the flag is always "shown" and only its opacity says so
                 -- (1 surrendered, 0 fighting; Jabin's fleet, VM,
@@ -694,6 +740,19 @@ function M.button_label(b, path)
     local SECTIONS = { [0] = "bow", [1] = "starboard", [2] = "aft", [3] = "port", [4] = "middle" }
     if okl and SECTIONS[loc] and not label:find("^Repair ") then label = label .. ", " .. require("tr").word(SECTIONS[loc]) end
     if by.hp and by.hp ~= "" then label = label .. ", " .. by.hp .. " health" end
+    -- The shield on that side of the targeted ship (Casey, 2026-11-30): a
+    -- system behind a downed shield is found here, without I twice. From
+    -- the enemy panel (EnemyView is the target, as target_poll).
+    if okl and M.SECTION_SHIELD[loc] and not label:find("^Repair ")
+        and b:GetClass():GetFName():ToString() == "WBP_RadialButtonCombatOffensive_C" then
+        pcall(function()
+            local sw = main().EnemyView["Shield_" .. M.SECTION_SHIELD[loc]]
+            if not (sw and sw:IsValid()) then return end
+            local n = tonumber((plain(text_of(sw.TXT_SHIELD)):gsub(",", "")))
+            local okf, f = pcall(function() return sw.shieldValue end)
+            label = label .. M.shield_suffix(n, okf and f or nil)
+        end)
+    end
     if label:find("^Repair ") then label = label:gsub(", (%d+) health$", ", health %1") end
     local okr, full = pcall(M.repair_label, label)
     if okr and full then label = full end
@@ -789,10 +848,17 @@ local function abilities_poll()
 end
 
 -- Tab (the game's) changes the target: say the new one with its hull.
+-- Whether a target line is said: not the same ship and line again within
+-- 4 s of the game's own event (force) unless Tab came since (tab).
+function M.target_repeat(force, same_key, same_text, age, tab)
+    if force and same_key and same_text and age < 4 and not tab then return false end
+    return true
+end
 local said_target = nil
 local target_text, target_at = nil, -100   -- the last target line and when
+local start_target = false   -- the battle's first target still to be said
 
-local function target_poll(w, force)
+local function target_poll(w, force, queued)
     local ok, key, name, hull = pcall(function()
         local v = w.EnemyView
         local c = v.MyCombatant
@@ -806,6 +872,12 @@ local function target_poll(w, force)
     -- (firefly82's review, 2026-10-23).
     if (said_target and key ~= said_target) or force then
         local text = "Target: " .. name .. (hull ~= "" and (", hull " .. hull) or "")
+        -- The repeat check compares the line without its place: the list's
+        -- mark can lag, and the game's own second event then differed only
+        -- by "1 of 2" (Fable review, 2026-11-30).
+        local base = text
+        local okp, pos = pcall(function() return M.position_of(target_rows(), name) end)
+        if okp and pos then text = text .. ", " .. pos end
         -- The game sent OnSwitchedToEnemy twice as a battle began, 1.4 s
         -- apart, and the same line was said twice (Casey's play,
         -- 2026-11-29), and again 2.4 s apart in the next battle. The same
@@ -816,14 +888,34 @@ local function target_poll(w, force)
         -- And no input since the last line: a Tab (the game's key, which
         -- the helper still reports) on the one enemy left is said again
         -- (firefly82, 2026-10-23; Fable review, 2026-11-29).
-        local since = (require("keys").input_at or -100) > target_at
-        if force and not since and key == said_target and text == target_text and os.clock() - target_at < 4 then
+        -- Tab only (keys.tab_at, from the helper since 0.4.12): any key let
+        -- the game's own repeat after an order or a pause through, "Target:
+        -- Kazon Fighter Zeta, hull 11 of 23" twice in a second (Casey's
+        -- play, 2026-11-30).
+        local tab = (require("keys").tab_at or -100) > target_at
+        if not M.target_repeat(force, key == said_target, base == target_text, os.clock() - target_at, tab) then
             said_target = key
-            return
+            -- The game can act on Tab before the helper's line reaches the
+            -- mod (GPT review, 2026-11-30): looked at again a moment later,
+            -- and said if a Tab came since the last line after all.
+            local last_at = target_at
+            ExecuteInGameThreadWithDelay(250, function()
+                pcall(function()
+                    if target_at ~= last_at then return end
+                    if (require("keys").tab_at or -100) > last_at then
+                        target_text, target_at = base, os.clock()
+                        print("[VoyagerAccess] combat: " .. text .. " (Tab after the event)\n")
+                        speech.say(text, true)
+                    end
+                end)
+            end)
+            return true
         end
-        target_text, target_at = text, os.clock()
+        target_text, target_at = base, os.clock()
         print("[VoyagerAccess] combat: " .. text .. "\n")
-        speech.say(text, true)
+        speech.say(text, not queued)
+        said_target = key
+        return true
     end
     said_target = key
 end
@@ -1266,6 +1358,17 @@ function M.shield_pct_of(v)
     if type(v) ~= "number" or v < 0 or v > 1.0001 then return nil end
     return math.floor(v * 100 + 0.5)
 end
+-- The attack wheel's shield words for one side (button_label): the side's
+-- number at 0 is "shield down", as the shield-down line; otherwise the
+-- widget's fraction as a percent; nothing when neither can be read.
+-- ESTVSectionLocation to the panel's shield widget; middle has none.
+M.SECTION_SHIELD = { [0] = "Front", [1] = "Right", [2] = "Back", [3] = "Left" }
+function M.shield_suffix(n, frac)
+    if n == 0 or (type(frac) == "number" and frac <= 0) then return ", shield down" end
+    local p = M.shield_pct_of(frac)
+    if type(n) == "number" and p then return ", shield " .. p .. "%" end
+    return ""
+end
 local function shield_frac(sw)
     local ok, v = pcall(function() return sw.shieldValue end)
     if ok and M.shield_pct_of(v) then return v end
@@ -1588,7 +1691,7 @@ local function poll()
     if ok_up and up then M.setup_last = os.time() end
     if not hooked and M.screen_up() then energy_hooks() end
     if not M.active() then
-        said_goal = nil said_target = nil said_pause = false ability_state = {} said_ammo = nil event_paused = nil
+        said_goal = nil said_target = nil start_target = false said_pause = false ability_state = {} said_ammo = nil event_paused = nil
         tutorial_ran, held_since, held_said = false, nil, false
         tracked = {} toast_said = {} torpedo_coming = false resume_since = nil
         -- The battle's first levels are set as it starts: not spoken.
@@ -1613,10 +1716,18 @@ local function poll()
     incoming_poll(main())
     local goal = M.objective()
     if goal and goal ~= said_goal then
+        local first = said_goal == nil
         said_goal = goal
         print("[VoyagerAccess] combat goal: " .. goal .. "\n")
         speech.say("Combat goal: " .. goal, false)
+        -- The ship targeted as the battle starts, after the goal (Casey,
+        -- 2026-11-30: "it would help to know what ship is being targeted
+        -- first"): the game's target event comes only on a change. Kept
+        -- until the target can be read (GPT review: the enemy's name could
+        -- still be empty when the goal shows).
+        if first then start_target = true end
     end
+    if start_target and target_poll(main(), true, true) then start_target = false end
 end
 
 -- The setup's "You still have unassigned slots. Continue?"

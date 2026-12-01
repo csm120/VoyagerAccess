@@ -2,6 +2,18 @@
 
 ## Monday November 30th 2026
 
+Version 0.4.12
+
+- Fixed: the "Fatal error" after opening a room window, for real this time. Both crashes on November 30th came from the same place: the mod's loader kept a note of where each part of a room window lives, and that note could go out of date when the game reloaded the window. Room windows now find their parts by name, so that note is never used for them. Rooms say the same things as before.
+- New: in battle, each system on the attack page says the shield on its side of the ship you are targeting, like "Engines, starboard, 14 health, shield down", so you can pick a system whose shield is already gone.
+- New: when you press Tab to change target, the target line ends with the ship's place in the enemy list, like "Target: Kazon Fighter Beta, hull 46 of 46, 2 of 3". When a battle starts, the ship you are targeting is said after the combat goal.
+- Fixed: the target line was sometimes said twice in a row after an order or a pause. It now repeats only when you press Tab.
+- Changed: when the build ring or an upgrade needs a technology the tech tree still hides, it says "Missing technology. Not yet revealed." and no longer names it, since the tree shows only question marks there too.
+- Fixed: an Enter on an away mission result that the game held for a few seconds now says "The line has not moved on yet." instead of nothing.
+- Fixed: a build cost or a dismantle refund of one gel pack says "1 bio-neural gel pack".
+
+## Monday November 30th 2026
+
 Version 0.4.11
 
 - Fixed: the game could close with "Fatal error" right after you opened a room window from the ship view. It happened rarely, after opening rooms like the Navigational Deflector or the Phaser Control Room. The mod now reads a room's description another way, so it no longer touches the part of the game that crashed. Rooms say the same things as before.

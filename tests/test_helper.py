@@ -164,6 +164,19 @@ class KeyWatcherTests(unittest.TestCase):
         self.kb.state[VK["enter"]] = DOWN
         self.assertEqual(self.w.poll(), ["enter"])
 
+    # Casey's play, 2026-11-30: "Target: Kazon Fighter Zeta" said twice, the
+    # game's own target event repeating after any key. The mod lets a repeat
+    # through after Tab only (the game's change-target key), so the helper
+    # reports Tab by name; Alt+Tab, like every chord, is not reported.
+    def test_tab_is_reported(self):
+        self.kb.state[0x09] = DOWN
+        self.assertEqual(self.w.poll(), ["tab"])
+
+    def test_alt_tab_is_not_reported(self):
+        self.kb.state[VK_MENU] = DOWN
+        self.kb.state[0x09] = DOWN
+        self.assertEqual(self.w.poll(), [])
+
     def test_tap_between_polls_still_counts(self):
         self.kb.state[VK["r"]] = TAPPED
         self.assertEqual(self.w.poll(), ["r"])
@@ -277,7 +290,7 @@ class KeyWatcherTests(unittest.TestCase):
 
     def test_all_keys_named(self):
         self.assertEqual(sorted(VK), sorted(
-            ["enter", "backspace", "escape", "up", "down", "left", "right", "r", "o", "i", "n", "grave", "f1", "pageup", "pagedown", "home", "end", "c", "v", "j", "h", "k", "f12"]))
+            ["enter", "backspace", "escape", "up", "down", "left", "right", "r", "o", "i", "n", "grave", "f1", "pageup", "pagedown", "home", "end", "c", "v", "j", "h", "k", "f12", "tab"]))
 
     def test_escape_reaches_the_mod(self):
         # Escape opened the game's pause menu while the mod's C list kept

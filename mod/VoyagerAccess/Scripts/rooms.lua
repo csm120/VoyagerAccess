@@ -85,6 +85,55 @@ local function tree_texts_under(path, stop)
     return by
 end
 
+-- A widget's shown parts by name (the first of each name), found through
+-- its own widget tree with the engine's native calls only (screen.walk:
+-- WidgetTree, children, visibility). Not obj.Field on a room window's
+-- Blueprint widget: UE4SS's property cache, keyed by class, can go stale
+-- when such a class is unloaded and loaded again, and the read crashed the
+-- game twice on 2026-11-30 (Navigational Deflector's DescriptionText at
+-- 14:15, the Bio lab's NoRequirementYet_Crafting_Overlay at 19:03; Fable and
+-- GPT read the dumps). A part not in the map is not shown. Only the root's
+-- own tree, as its fields are: a nested user widget (an item, a cost) is a
+-- part, and its own parts are another parts_of.
+local USER_WIDGET = nil
+function M.parts_of(root)
+    local by = {}
+    if not (root and root:IsValid()) then return by end
+    USER_WIDGET = USER_WIDGET or StaticFindObject("/Script/UMG.UserWidget")
+    pcall(function()
+        screen.walk(root, function(w, depth)
+            if depth == 0 then return false end
+            local ok, n = pcall(function() return w:GetFName():ToString() end)
+            if ok and n and by[n] == nil then by[n] = w end
+            local oku, nested = pcall(function() return USER_WIDGET and w:IsA(USER_WIDGET) end)
+            return oku and nested == true
+        end, { no_lists = true, no_root_check = true })
+    end)
+    return by
+end
+-- The gel pack word for an amount, its sign ignored: a Dismantle refund's
+-- "+1" said "Returns 1 bio-neural gel packs" (VM, 2026-11-30).
+function M.gel_word(amount)
+    local n = tostring(amount or ""):gsub("^[%+%-]", "")
+    return n == "1" and "bio-neural gel pack" or "bio-neural gel packs"
+end
+
+-- Through M, so a test can stand in for the widget tree.
+local function parts_of(root) return M.parts_of(root) end
+
+-- A room window's page switcher (its WidgetSwitcher part), for the wait on
+-- its fade; logged when not found, since a miss means the page is read at
+-- once (Fable review, 2026-11-30).
+local switcher_missed = false
+function M.window_switcher(path)
+    local sw = parts_of(StaticFindObject(path)).WidgetSwitcher
+    if not sw and not switcher_missed then
+        switcher_missed = true
+        print("[VoyagerAccess] rooms: no WidgetSwitcher part found in " .. tostring(path) .. "\n")
+    end
+    return sw
+end
+
 local TREECHECK = (function()
     local f = io.open((os.getenv("LOCALAPPDATA") or ".") .. "\\VoyagerAccess\\treecheck", "r")
     if f then f:close() return true end
@@ -122,7 +171,9 @@ local function costs_under(path)
         local p = w:IsValid() and path_of(w)
         if p and p:sub(1, #prefix) == prefix and screen.shown(w) then
             local res = "resources"
-            local img = w.ResourceImg
+            -- Its parts by name (parts_of), not its Blueprint fields.
+            local wp = parts_of(w)
+            local img = wp.ResourceImg
             if img and img:IsValid() then
                 local ro = img.Brush.ResourceObject
                 if ro and ro:IsValid() then
@@ -130,16 +181,16 @@ local function costs_under(path)
                     if raw then res = RESOURCES[raw] or raw end
                 end
             end
-            local amount = plain(text_of(w.Amount))
+            local amount = plain(text_of(wp.Amount))
             -- A cost you cannot pay is red (1, 0.09, 0.09; the others 0.75,
             -- 0.75, 0.8): "50 Duranium" with 38 in store (VM, 2026-10-17).
             local short = false
             pcall(function()
-                local c = w.Amount.ColorAndOpacity.SpecifiedColor
+                local c = wp.Amount.ColorAndOpacity.SpecifiedColor
                 short = c.R > 0.9 and c.G < 0.3 and c.B < 0.3
             end)
             -- "7 bio-neural gel pack" (demo, VM, 2026-10-22).
-            if res == "bio-neural gel pack" and amount ~= "1" then res = "bio-neural gel packs" end
+            if res == "bio-neural gel pack" then res = M.gel_word(amount) end
             if amount ~= "" then out[#out + 1] = amount .. " " .. res .. (short and " not enough" or "") end
         end
     end
@@ -199,7 +250,8 @@ end
 local function paused_shown(path)
     local ok, paused = pcall(function()
         local b = StaticFindObject(path)
-        return b and b:IsValid() and b.Paused_IMG and b.Paused_IMG:IsValid() and screen.shown(b.Paused_IMG)
+        -- By name (parts_of): shown when it is in the button's parts.
+        return b and b:IsValid() and parts_of(b).Paused_IMG ~= nil
     end)
     return ok and paused
 end
@@ -292,7 +344,7 @@ end
 function M.crafting_now()
     for _, m in ipairs(FindAllOf("WBP_Workshop_CraftModule_C") or {}) do
         if m:IsValid() and path_of(m):find("^/Engine/Transient%.") and screen.shown(m) then
-            local ok, s = pcall(function() return plain(text_of(m.CraftingButton.ResearchName)) end)
+            local ok, s = pcall(function() return plain(text_of(parts_of(parts_of(m).CraftingButton).ResearchName)) end)
             if ok and s and s ~= "" then return s end
         end
     end
@@ -471,7 +523,7 @@ function M.button_label(path, label)
                 tech = con.tech_for_config(out.OutConfig)
             end)
             tech = tech or con.upgrade_tech(room, level + 2)
-            if tech then parts[#parts] = parts[#parts] .. ". " .. require("tr").fill("Research {s}", tech) end
+            if tech then parts[#parts] = parts[#parts] .. ". " .. con.research_words(tech) end
         end)
     end
     local needs = {}
@@ -509,23 +561,27 @@ end
 function M.skills_of(sheet)
     local skills = {}
     if not (sheet and sheet:IsValid()) then return "" end
+    -- The sheet's parts by name (parts_of), not its Blueprint fields; only
+    -- shown boxes are in it.
+    local sp = parts_of(sheet)
     for i = 1, 3 do
-        local a = sheet["AttributeDisplay" .. i]
+        local a = sp["AttributeDisplay" .. i]
         -- A hidden third box keeps the last hero's value: Harry Kim (two
         -- skills) was read with Janeway's "Science 22" (2026-10-14).
-        if a and a:IsValid() and a:IsVisible() and (a.CurrentValue or 0) > 0 then
+        -- The number shown (AttributeValue): an injured hero's is reduced,
+        -- Joe Carey's Command 13 where CurrentValue said 26 (away team
+        -- selection, VM, 2026-10-17). CurrentValue (data) is no longer read.
+        local ap = a and a:IsValid() and parts_of(a) or {}
+        local shown_value = nil
+        pcall(function() shown_value = ap.AttributeValue:GetText():ToString():match("(%d+)") end)
+        if shown_value and tonumber(shown_value) > 0 then
             local skill = "Skill"
-            local im = a.AttributeIcon
+            local im = ap.AttributeIcon
             if im and im:IsValid() then
                 local ro = im.Brush.ResourceObject
                 if ro and ro:IsValid() then skill = require("text").skill_icon_name(ro:GetFName():ToString()) or skill end
             end
-            -- The number shown (AttributeValue): an injured hero's is
-            -- reduced, Joe Carey's Command 13 where CurrentValue said 26
-            -- (away team selection, VM, 2026-10-17).
-            local shown_value = nil
-            pcall(function() shown_value = a.AttributeValue:GetText():ToString():match("^%d+$") end)
-            skills[#skills + 1] = skill .. " " .. (shown_value or tostring(a.CurrentValue))
+            skills[#skills + 1] = skill .. " " .. shown_value
         end
     end
     return table.concat(skills, ", ")
@@ -539,9 +595,11 @@ function M.hero_label(path)
     local bpath = path:match("^(.-WBP_RoomHeroSelectionButton_C_%d+)")
     local b = bpath and StaticFindObject(bpath)
     if not (b and b:IsValid()) then return nil end
-    local plaque = b.HeroPlaque
+    -- The card's parts by name (parts_of), not its Blueprint fields.
+    local plaque = parts_of(b).HeroPlaque
+    local pp = parts_of(plaque)
     local parts = {}
-    local name = plain(text_of(plaque.HeroNameText))
+    local name = plain(text_of(pp.HeroNameText))
     local by = texts_under(bpath)
     local head = name
     if by.RankText then head = head .. ", " .. require("tr").lower(by.RankText) end
@@ -565,8 +623,8 @@ function M.hero_label(path)
     -- review, 2026-11-25); the text is then said as it is.
     local known = injured ~= nil
     pcall(function()
-        local st = plaque.HeroRoomText
-        if st and st:IsValid() and screen.shown(st) then
+        local st = pp.HeroRoomText
+        if st and st:IsValid() then
             local s = plain(text_of(st))
             if not known and s ~= "" and s:sub(1, 1) ~= "#" then
                 head = name .. ", " .. s .. head:sub(#name + 1)
@@ -580,7 +638,7 @@ function M.hero_label(path)
         end
     end)
     parts[#parts + 1] = head
-    local skills = M.skills_of(plaque.HeroStatSheet)
+    local skills = M.skills_of(pp.HeroStatSheet)
     if skills ~= "" then parts[#parts + 1] = skills end
     -- The bonus this hero gives the room ("+11% warp core repair rate.",
     -- "+6 MORALE per CYCLE."), from the card's impact preview by name: only
@@ -667,17 +725,19 @@ function M.shuttle_label(b, path)
     local w = entry and StaticFindObject(entry)
     if not (w and w:IsValid()) then return nil end
     local name = path:match("([%w_]+)$")
-    local kind = plain(text_of(w.Text_ShuttleType))
+    local wp = parts_of(w)   -- by name, not Blueprint fields (parts_of)
+    local kind = plain(text_of(wp.Text_ShuttleType))
     if kind == "" or kind:sub(1, 1) == "#" then kind = "shuttle" end
     local costs = {}
     local prefix = entry .. "."
     for _, c in ipairs(FindAllOf("WBP_ShuttleCost_SingleResource_C") or {}) do
         local cp = c:IsValid() and path_of(c)
         if cp and cp:sub(1, #prefix) == prefix and screen.shown(c) then
-            local amount = plain(text_of(c.ResourceAmount)):gsub("^[%+%-]", "")
+            local ccp = parts_of(c)
+            local amount = plain(text_of(ccp.ResourceAmount)):gsub("^[%+%-]", "")
             local res = "resources"
             pcall(function()
-                local ro = c.ResourceImage.Brush.ResourceObject
+                local ro = ccp.ResourceImage.Brush.ResourceObject
                 if ro and ro:IsValid() then res = ro:GetFName():ToString():match("^MI_UI_(%a-)_") or ro:GetFName():ToString():match("^MI_UI_(%a+)") or res end
             end)
             res = (res:gsub("(%l)(%u)", "%1 %2"))
@@ -692,13 +752,13 @@ function M.shuttle_label(b, path)
     elseif name == "BuildButton" then
         parts = { "Build " .. kind }
         if list ~= "" then parts[#parts + 1] = "Costs " .. list end
-        local cycles = plain(text_of(w.RequiredCycles_Text))
+        local cycles = plain(text_of(wp.RequiredCycles_Text))
         if cycles:match("^%d+$") then parts[#parts + 1] = cycles .. (cycles == "1" and " cycle" or " cycles") end
     else
         parts = { kind }
-        local status = plain(text_of(w.StatusInfoText))
+        local status = plain(text_of(wp.StatusInfoText))
         if status ~= "" and status:sub(1, 1) ~= "#" then parts[#parts + 1] = status end
-        local remaining = plain(text_of(w.RemainingTextBlock))
+        local remaining = plain(text_of(wp.RemainingTextBlock))
         if remaining:match("%d") then parts[#parts + 1] = remaining end
     end
     local ok, en = pcall(function() return b:GetIsEnabled() end)
@@ -707,19 +767,21 @@ function M.shuttle_label(b, path)
 end
 
 function M.ally_label(b)
-    local name = plain(text_of(b.CombatAllyName))
+    local abp = parts_of(b)   -- by name, not Blueprint fields (parts_of)
+    local name = plain(text_of(abp.CombatAllyName))
     if name == "" then return nil end
-    local power = plain(text_of(b.AllyCombatPower))
+    local power = plain(text_of(abp.AllyCombatPower))
     local parts = { power:match("%d") and (name .. ", combat power " .. power) or name }
     local bp = path_of(b) .. "."
     local recruit, upkeep = {}, {}
     for _, w in ipairs(FindAllOf("WBP_CombatAllyCost_SingleResource_C") or {}) do
         local wp = w:IsValid() and path_of(w)
         if wp and wp:sub(1, #bp) == bp and screen.shown(w) then
-            local amount = plain(text_of(w.ResourceAmount))
+            local cwp = parts_of(w)
+            local amount = plain(text_of(cwp.ResourceAmount))
             local res = "resources"
             pcall(function()
-                local ro = w.ResourceImage.Brush.ResourceObject
+                local ro = cwp.ResourceImage.Brush.ResourceObject
                 if ro and ro:IsValid() then res = ro:GetFName():ToString():match("^MI_UI_(%a-)_") or res end
             end)
             res = (res:gsub("(%l)(%u)", "%1 %2")):lower()
@@ -743,7 +805,7 @@ function M.ally_label(b)
     if #recruit > 0 then parts[#parts + 1] = "Recruitment: " .. table.concat(recruit, ", ") end
     if #upkeep > 0 then parts[#parts + 1] = "Upkeep: " .. table.concat(upkeep, ", ") .. " per cycle" end
     if recruited then
-        local d = plain(text_of(b.DismissBtn_TXT))
+        local d = plain(text_of(abp.DismissBtn_TXT))
         parts[#parts + 1] = "Enter: " .. (d ~= "" and d or "Dismiss ally")
     end
     local ok, en = pcall(function() return b:GetIsEnabled() end)
@@ -776,14 +838,14 @@ function M.patients_text()
     local items = {}
     for _, row in ipairs(rows) do
         local r = row.r
-        local name = plain(text_of(r.PatientName))
-        local cond = plain(text_of(r.Conditions)):lower()
-        local cycles = plain(text_of(r.RecoveryTime))
+        local rp = parts_of(r)   -- by name, not Blueprint fields (parts_of)
+        local name = plain(text_of(rp.PatientName))
+        local cond = plain(text_of(rp.Conditions)):lower()
+        local cycles = plain(text_of(rp.RecoveryTime))
         local item = name
         -- A star before a hero's name (Image_75; Chakotay, Harry Kim and
         -- Tom Paris among crew, VM, 2026-10-16).
-        local okh, hero = pcall(function() return screen.shown(r.Image_75) end)
-        if okh and hero then item = item .. ", " .. require("tr").word("hero") end
+        if rp.Image_75 then item = item .. ", " .. require("tr").word("hero") end
         if cond ~= "" then item = item .. ", " .. cond end
         if cycles:match("^%d+$") then
             item = item .. ", " .. cycles .. (cycles == "1" and " cycle" or " cycles") .. " to recover"
@@ -792,7 +854,7 @@ function M.patients_text()
     end
     local out = { #items == 0 and "No patients" or
         (#items .. (#items == 1 and " patient: " or " patients: ") .. table.concat(items, "; ")) }
-    local report = plain(text_of(module.EfficiencyReport))
+    local report = plain(text_of(parts_of(module).EfficiencyReport))
     if report ~= "" then out[#out + 1] = (report:gsub("%.%s*$", "")) end
     return table.concat(out, ". ") .. "."
 end
@@ -824,23 +886,27 @@ local function amount_of(n, what)
     return n .. " " .. what
 end
 
+-- The item button's parts by name (parts_of), not its Blueprint fields.
 function M.biolab_item_label(b)
-    local parts = { amount_of(plain(text_of(b.ResourceAmount)), icon_of(b.ResourceIcon) or require("tr").word("item")) }
-    if screen.shown(b.Selected_TXT) then parts[#parts + 1] = "selected" end
-    if screen.shown(b.ProdOnHold_Container) then parts[#parts + 1] = "on hold" end
+    local p = parts_of(b)
+    local parts = { amount_of(plain(text_of(p.ResourceAmount)), icon_of(p.ResourceIcon) or require("tr").word("item")) }
+    if p.Selected_TXT then parts[#parts + 1] = "selected" end
+    if p.ProdOnHold_Container then parts[#parts + 1] = "on hold" end
     local costs = {}
     pcall(function()
-        local root = b.CraftingCostRoot
+        local root = p.CraftingCostRoot
+        if not root then return end
         for i = 0, root:GetChildrenCount() - 1 do
             local c = root:GetChildAt(i)
             if c and c:IsValid() and screen.shown(c) then
-                costs[#costs + 1] = amount_of(plain(text_of(c.Amount)), icon_of(c.ResourceImg))
+                local cp = parts_of(c)
+                costs[#costs + 1] = amount_of(plain(text_of(cp.Amount)), icon_of(cp.ResourceImg))
             end
         end
     end)
     local out = table.concat(parts, ", ")
     if #costs > 0 then out = out .. ". Costs " .. table.concat(costs, ", ") end
-    local d = plain(text_of(b.Duration))
+    local d = plain(text_of(p.Duration))
     if d:match("^%d+$") then out = out .. ". " .. amount_of(d, "cycles") end
     return out
 end
@@ -852,11 +918,14 @@ function M.biolab_text()
         if w:IsValid() and path_of(w):find("^/Engine/Transient%.") and screen.shown(w) then lab = w end
     end
     if not lab then return nil end
-    if screen.shown(lab.NoRequirementYet_Crafting_Overlay) then return "Crafting: nothing" end
-    local item = amount_of(plain(text_of(lab.ResourceAmount)), icon_of(lab.ResourceIcon) or require("tr").word("item"))
+    -- By name through the tree (parts_of): this field read crashed the game
+    -- (Casey's play, 2026-11-30 19:03).
+    local p = parts_of(lab)
+    if p.NoRequirementYet_Crafting_Overlay then return "Crafting: nothing" end
+    local item = amount_of(plain(text_of(p.ResourceAmount)), icon_of(p.ResourceIcon) or require("tr").word("item"))
     local out = "Crafting " .. item
-    if screen.shown(lab.Paused_IMG) or screen.shown(lab.ProdOnHold_Container) then out = out .. ", on hold" end
-    local left = plain(text_of(lab.RemainigCyclesCount_Text))
+    if p.Paused_IMG or p.ProdOnHold_Container then out = out .. ", on hold" end
+    local left = plain(text_of(p.RemainigCyclesCount_Text))
     if left:match("^%d+$") then out = out .. ", " .. amount_of(left, "cycles") .. " left" end
     return out .. "."
 end
@@ -872,13 +941,15 @@ function M.workteams_text()
     end
     if not m then return nil end
     local out = {}
-    local rate = plain(text_of(m.HullRepairEffectText))
+    local mp = parts_of(m)   -- by name, not Blueprint fields (parts_of)
+    local rate = plain(text_of(mp.HullRepairEffectText))
     if rate:match("%d") then
         local s = "Hull repair per cycle " .. rate .. " hull"
         local okc, cost = pcall(function()
-            local d = m.WBP_ResourceChangeDisplay
-            if not screen.shown(d) then return nil end
-            return plain(text_of(d.AmountText)) .. " " .. (icon_of(d.ResourceIcon) or "")
+            local d = mp.WBP_ResourceChangeDisplay
+            if not d then return nil end
+            local dp = parts_of(d)
+            return plain(text_of(dp.AmountText)) .. " " .. (icon_of(dp.ResourceIcon) or "")
         end)
         if okc and cost and cost:match("%d") then s = s .. ", " .. cost:gsub("%s+$", "") end
         out[#out + 1] = s
@@ -891,7 +962,8 @@ function M.workteams_text()
     pcall(function()
         for _, h in ipairs(FindAllOf("WBP_HullIntegrity_C") or {}) do
             if h:IsValid() and screen.shown(h) then
-                local cur, per = plain(text_of(h.CurrentHullValue)), plain(text_of(h.HullValuePerCycle))
+                local hp = parts_of(h)
+                local cur, per = plain(text_of(hp.CurrentHullValue)), plain(text_of(hp.HullValuePerCycle))
                 if cur:match("%d") then
                     out[#out + 1] = require("tr").fill("Hull {s}", cur) .. (per:match("%d") and (", " .. per .. " per cycle") or "")
                 end
@@ -997,15 +1069,15 @@ function M.crew_text()
     table.sort(rows, function(a, b) return a.i < b.i end)
     local items = {}
     for _, row in ipairs(rows) do
-        local r = row.r
-        local item = plain(text_of(r.CrewName))
-        local cond = plain(text_of(r.Condition))
-        local work = plain(text_of(r.Workplace))
+        local rp = parts_of(row.r)   -- by name, not Blueprint fields (parts_of)
+        local item = plain(text_of(rp.CrewName))
+        local cond = plain(text_of(rp.Condition))
+        local work = plain(text_of(rp.Workplace))
         if cond ~= "" and cond ~= "-" then item = item .. ", " .. require("tr").lower(cond) end
         if work ~= "" and work ~= "-" then item = item .. ", " .. work end
         if item ~= "" then items[#items + 1] = item end
     end
-    local count = plain(text_of(module.CrewCount))
+    local count = plain(text_of(parts_of(module).CrewCount))
     local a, b = count:match("^(%d+)%s*/%s*(%d+)$")
     local head = a and ("Inhabitants " .. a .. " of " .. b) or "Inhabitants"
     if #items == 0 then return head .. "." end
@@ -1087,12 +1159,13 @@ function M.trade_offer_label(offer)
     local gives, pays = {}, {}
     for _, r in ipairs(FindAllOf("WBP_AeroShuttleBay_TradeOffer_Resources_C") or {}) do
         if r:IsValid() and screen.shown(r) and belongs_to(r, offer) then
-            local amount = plain(text_of(r.ResourceAmount)):gsub("[%s%+%-]", "")
+            local rrp = parts_of(r)   -- by name, not Blueprint fields (parts_of)
+            local amount = plain(text_of(rrp.ResourceAmount)):gsub("[%s%+%-]", "")
             -- "04 Dilithium" (VM, 2026-10-16).
             amount = amount:gsub("^0+(%d)", "%1")
             local res = "resources"
             pcall(function()
-                local ro = r.ResourceImage.Brush.ResourceObject
+                local ro = rrp.ResourceImage.Brush.ResourceObject
                 if ro and ro:IsValid() then res = ro:GetFName():ToString():match("^MI_UI_(%a-)_") or res end
             end)
             res = res:gsub("(%l)(%u)", "%1 %2")
@@ -1104,15 +1177,16 @@ function M.trade_offer_label(offer)
             end
         end
     end
-    local out = { plain(text_of(offer.TradeOfferIndex)) ~= "" and plain(text_of(offer.TradeOfferIndex)) or "Trade offer" }
+    local op = parts_of(offer)   -- by name, not Blueprint fields (parts_of)
+    local index = plain(text_of(op.TradeOfferIndex))
+    local out = { index ~= "" and index or "Trade offer" }
     out[1] = out[1]:gsub(" 0(%d)$", " %1")
     if #pays > 0 then out[#out + 1] = "You give " .. table.concat(pays, ", ") end
     if #gives > 0 then out[#out + 1] = "You get " .. table.concat(gives, ", ") end
-    local dur = plain(text_of(offer.DurationText)):match("(%d+)")
+    local dur = plain(text_of(op.DurationText)):match("(%d+)")
     -- A trade under way shows "16 remaining" and hides its expiry ("Expires
     -- in 00 cycles" was read, VM, 2026-10-16).
-    local under_way = false
-    pcall(function() under_way = screen.shown(offer.remainingText) end)
+    local under_way = op.remainingText ~= nil
     if dur and under_way and tonumber(dur) == 0 then
         out[#out + 1] = "Trade done; Enter reaches Collect"
     elseif dur and under_way then
@@ -1121,12 +1195,12 @@ function M.trade_offer_label(offer)
         out[#out + 1] = "Takes " .. tonumber(dur) .. (tonumber(dur) == 1 and " cycle" or " cycles")
     end
     local exp = ""
-    pcall(function() if screen.shown(offer.ExpireTimeTextBox) then exp = plain(text_of(offer.ExpireTimeTextBox)) end end)
+    if op.ExpireTimeTextBox then exp = plain(text_of(op.ExpireTimeTextBox)) end
     if exp:match("^%d+$") then out[#out + 1] = "Expires in " .. tonumber(exp) .. (tonumber(exp) == 1 and " cycle" or " cycles") end
     -- Hidden once the trade is possible, and then still holding its
     -- designer text: "Not possible: #trade blocked text" (VM, 2026-10-16).
     local blocked = ""
-    pcall(function() if screen.shown(offer.TradeBlockedText) then blocked = plain(text_of(offer.TradeBlockedText)) end end)
+    if op.TradeBlockedText then blocked = plain(text_of(op.TradeBlockedText)) end
     if blocked ~= "" and not blocked:find("^#") then out[#out + 1] = "Not possible: " .. require("tr").lower(blocked) end
     return table.concat(out, ". ") .. "."
 end
@@ -1245,7 +1319,7 @@ function M.switch_tab(dir)
         do
             local ok, sel = pcall(function() return b:GetSelected() end)
             if ok and sel then
-                local name = plain(text_of(b.ButtonName))
+                local name = plain(text_of(parts_of(b).ButtonName))
                 name = (name ~= "" and name or require("tr").word("Tab")):gsub("^%l", string.upper)
                 require("speech").say(require("tr").fill("{s} tab", name), true)
                 -- The page is read when the game has switched to it: the
@@ -1374,7 +1448,7 @@ function M.window_text(path)
             -- On the next tick at the earliest: run now, the page was said
             -- before the window's header, which is said with interrupt
             -- after this returns (GPT review, 2026-10-26).
-            ExecuteInGameThread(function() pcall(require("focus").after_switch, function() return StaticFindObject(path).WidgetSwitcher end, function()
+            ExecuteInGameThread(function() pcall(require("focus").after_switch, function() return M.window_switcher(path) end, function()
                 if require("keys").key_count ~= key then return end
                 local t = page()
                 if t then require("speech").say(t, false) return end
@@ -1400,7 +1474,7 @@ function M.window_text(path)
     pcall(function()
         for _, w in ipairs(FindAllOf("WBP_Cargo_FillPercentModule_C") or {}) do
             if w:IsValid() and screen.shown(w) then
-                local pct = math.floor(w.FillPercentBar.Percent * 100 + 0.5)
+                local pct = math.floor(parts_of(w).FillPercentBar.Percent * 100 + 0.5)
                 out[#out + 1] = "Stock " .. pct .. " percent full"
                 break
             end

@@ -3574,7 +3574,7 @@ function M.install()
                 -- A tab the player switched to is read then too, after the
                 -- look (rooms.tab_shown).
                 pcall(function()
-                    require("focus").after_switch(function() return StaticFindObject(p).WidgetSwitcher end, function()
+                    require("focus").after_switch(function() return require("rooms").window_switcher(p) end, function()
                         require("focus").request_check()
                         ExecuteInGameThread(function() pcall(require("rooms").tab_shown, p) end)
                     end, "room tab")

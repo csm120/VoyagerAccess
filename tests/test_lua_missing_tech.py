@@ -52,7 +52,19 @@ for _, t in ipairs(TREES) do
     end
 end
 function config(tag) return { RequiredAbilityToBuild = { TagName = ftext(tag) } } end
-function FindAllOf(cls) if cls == "STVTechTree" then return TREES end return {} end
+-- The tech tree's entries (WBP_TechWidget_C): the real name even when the
+-- screen shows "???", and bObfuscate when it does.
+WIDGETS = {}
+function widget(name, obf)
+    WIDGETS[#WIDGETS + 1] = { IsValid = function() return true end,
+        GetFullName = function() return "WBP_TechWidget_C /Engine/Transient.W" .. #WIDGETS end,
+        TechName = ftext(name), bObfuscate = obf }
+end
+function FindAllOf(cls)
+    if cls == "STVTechTree" then return TREES end
+    if cls == "WBP_TechWidget_C" then return WIDGETS end
+    return {}
+end
 function FindFirstOf() return nil end
 function StaticFindObject() return nil end
 function RegisterHook() end
@@ -97,6 +109,44 @@ class MissingTechTests(unittest.TestCase):
         # Negative twin: researched, so it is not what blocks the upgrade.
         self.lua.execute('RESEARCHED["Tech.NavigationalDeflectorLevel2"] = true')
         self.assertIsNone(self.M.upgrade_tech("Navigational Deflector", 2))
+
+    # Casey, 2026-11-30 (option 2): a technology the tree still shows as
+    # "???" is not named; a sighted player cannot find it by name either.
+    def test_hidden_technology_is_not_named(self):
+        self.lua.execute('widget("Navigational Deflector Level 2", true)')
+        cfg = self.lua.eval('config("Tech.NavigationalDeflectorLevel2")')
+        self.assertEqual(self.M.tech_for_config(cfg), self.M.HIDDEN)
+        self.assertEqual(self.M.upgrade_tech("Navigational Deflector", 2), self.M.HIDDEN)
+        self.lua.execute('widget("Bio Laboratory", true)')
+        self.assertEqual(self.M.missing_tech("Bio Laboratory"), self.M.HIDDEN)
+
+    def test_revealed_technology_is_named(self):
+        # Negative twin: the same technology shown by name in the tree.
+        self.lua.execute('widget("Navigational Deflector Level 2", false)')
+        cfg = self.lua.eval('config("Tech.NavigationalDeflectorLevel2")')
+        self.assertEqual(self.M.tech_for_config(cfg), "Navigational Deflector Level 2, Science")
+
+    def test_tree_not_built_names_it(self):
+        # No tree entries this session: named, as before.
+        self.assertEqual(self.M.missing_tech("Bio Laboratory"), "Bio Laboratory, Science")
+
+    def test_hidden_line_wording(self):
+        self.assertEqual(self.M.research_words(self.M.HIDDEN), "Not yet revealed")
+        self.assertEqual(self.M.research_words("Bio Laboratory, Science"), "Research Bio Laboratory, Science")
+
+    # Casey's play, 2026-11-30: "1 bio-neural gel packs" in a build cost.
+    def test_one_gel_pack_is_singular(self):
+        self.assertEqual(self.M.res_name("BioneuralGelPack", 1), "bio-neural gel pack")
+        self.assertEqual(self.M.res_name("BioneuralGelPack", 4), "bio-neural gel packs")
+        self.assertEqual(self.M.res_name("Duranium", 1), "Duranium")
+
+    # VM, 2026-11-30: a Dismantle refund said "Returns 1 bio-neural gel packs"
+    # (its amount is "+1"). rooms.lua's cost lines, sign ignored.
+    def test_refund_of_one_gel_pack_is_singular(self):
+        rooms = self.lua.execute("return (require('rooms'))")
+        self.assertEqual(rooms.gel_word("+1"), "bio-neural gel pack")
+        self.assertEqual(rooms.gel_word("1"), "bio-neural gel pack")
+        self.assertEqual(rooms.gel_word("+4"), "bio-neural gel packs")
 
     def test_no_match_says_nothing_more(self):
         # Negative twin: a room with no technology of its name gets nil.

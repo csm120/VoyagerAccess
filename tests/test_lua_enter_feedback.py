@@ -92,6 +92,25 @@ class EnterFeedbackTests(unittest.TestCase):
         self.assertFalse(d.tap_dropped("Neelix|No...", "Neelix|No...", False, 0.381))
         self.assertFalse(d.tap_dropped("Neelix|No...", "Neelix|No...", True, None))
 
+    # Casey's play, 2026-11-30: Enter on an away mission's result (the
+    # conversation waiting behind it) did nothing for 4 s and the next Enter
+    # moved the line on. With that window up the dropped-tap check never
+    # ran. An away result window keeps the check; a choice or other focus,
+    # or any other window, still does not.
+    def test_away_result_window_keeps_the_retry(self):
+        d = self.lua.execute("return (require('dialogue'))")
+        line = "Tom Paris|Wait!"
+        self.assertEqual(d.retry_line("window WBP_AwayMissionDetailView_C_2147396504", line), line)
+        self.assertEqual(d.retry_line(None, line), line)
+
+    def test_other_reasons_keep_no_retry(self):
+        d = self.lua.execute("return (require('dialogue'))")
+        line = "Tom Paris|Wait!"
+        self.assertIsNone(d.retry_line("choice", line))
+        self.assertIsNone(d.retry_line("focus ConfirmButton", line))
+        self.assertIsNone(d.retry_line("window WBP_BattleResultLCARS_C_1", line))
+        self.assertIsNone(d.retry_line("away mission", line))
+
     def test_line_not_held_when_it_moved_on_or_closed(self):
         d = self.lua.execute("return (require('dialogue'))")
         self.assertFalse(d.line_held("Chardis|They're here!", "Chardis|If anyone is receiving this"))
