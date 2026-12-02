@@ -2,6 +2,15 @@
 
 ## Tuesday December 1st 2026
 
+Version 0.4.14
+
+- New: in the ship view, each built room says how many spaces wide it is, like "Crew Quarters, 3 spaces wide", as empty building space already did. Ruined rooms say their real width too.
+- New: a room's "Hold T: Demolish" line says how much empty space side by side demolishing it would leave on that deck, like "leaves 7 spaces empty side by side", counting the room and any empty spaces touching it, so you can plan a rearrangement before you demolish anything.
+- New: when Enter starts a cutscene, you hear "Cutscene. Shift+Enter skips it." Before, a cutscene that started after the last line of a conversation was silent.
+- Fixed: pressing Build shuttle in a Shuttle bay seemed to do nothing. The build did start; now you hear "Building Class 2 Shuttle. 12 cycles left.", and the room says it again while the shuttle is being built, in place of "No buttons here".
+- Fixed: closing the pause menu with a quick Escape sometimes left you with no speech; the view is said again.
+## Tuesday December 1st 2026
+
 Version 0.4.13
 
 - New: in battle, each side on the defend page of the order wheel says Voyager's shield on that side, like "Defend Bow, shield 100%" or "Defend Port, shield down", the way the attack page already does for the enemy.

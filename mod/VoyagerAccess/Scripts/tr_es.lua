@@ -149,6 +149,7 @@ return {
     ["{n} spaces"] = "{n} espacios",
     ["{s} wide"] = "{s} de ancho",
     ["{s} wide and {n} decks tall"] = "{s} de ancho y {n} cubiertas de alto",
+    [", leaves {s} empty side by side"] = ", deja {s} libres contiguos",
     [", fits here"] = ", cabe aquí",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = ", no cabe: necesita {s} vacíos uno al lado del otro en {n} cubiertas, una debajo de otra",
     ["Clear ruined rooms for more space"] = "Despeja las salas en ruinas para tener más espacio",

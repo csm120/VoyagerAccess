@@ -1221,6 +1221,47 @@ function M.cutscene_playing()
     return false
 end
 
+-- A cutscene that starts after Enter: said once, with how to skip it. Four
+-- times in one evening an Enter on a conversation's last line or a choice
+-- went into a cutscene and nothing was said; the line came only for an
+-- Enter pressed during it (focus.lua; Casey's play, 2026-12-01). Looked at
+-- every 500 ms for 6 s after each Enter (a loading screen can come first:
+-- the Kazon raider's cutscene began about 4 s after the choice). Not over
+-- a conversation, which the cutscene input can outlive. (Superseded: "another
+-- key ends the look" and "not again within 10 s", replaced below.)
+-- Reviews, 2026-12-01: only a newer Enter replaces the watch (an arrow
+-- pressed while waiting made the cutscene silent again); a cutscene input
+-- already applied at the Enter is not a new cutscene (it can outlive one
+-- into a conversation); two looks in a row are needed; a failed look does
+-- not end the watch; each new cutscene is said, however soon after another.
+local watch_gen = 0
+local watch_said_at = -100
+function M.watch_cutscene()
+    watch_gen = watch_gen + 1
+    local gen = watch_gen
+    local okp, already = pcall(M.cutscene_playing)
+    if okp and already then return end
+    local seen = 0
+    local function look(n)
+        if gen ~= watch_gen then return end
+        local ok, on = pcall(function() return M.cutscene_playing() and not M.active() end)
+        if ok and on then seen = seen + 1 else seen = 0 end
+        if seen >= 2 then
+            watch_said_at = os.clock()
+            print("[VoyagerAccess] cutscene: started after Enter\n")
+            speech.say("Cutscene. Shift+Enter skips it.", true)
+            return
+        end
+        if n > 0 then ExecuteInGameThreadWithDelay(500, function() look(n - 1) end) end
+    end
+    -- 13 looks: a cutscene first seen at about 6 s still gets its second.
+    ExecuteInGameThreadWithDelay(500, function() look(12) end)
+end
+-- Whether the watch said it just now, so that an Enter in the cutscene
+-- (focus.lua) does not say it again at once.
+function M.cutscene_said() end
+function M.cutscene_recently_said() return os.clock() - watch_said_at < 3 end
+
 local function cutscene_pawn()
     if not M.cutscene_playing() then return nil end
     for _, p in ipairs(FindAllOf("STVCutscenePawn") or {}) do

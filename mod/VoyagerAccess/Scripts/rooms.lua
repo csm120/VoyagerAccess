@@ -720,6 +720,79 @@ end
 -- Shuttle" would have scrapped the ship's only shuttle (Q Trials, VM,
 -- 2026-10-15). The costs beside it are what building takes or dismantling
 -- gives back.
+-- The Build button's reading. While a shuttle is being built the same
+-- button shows its type, a progress icon and "Remaining ..." beside the
+-- cycles: it was still read "Build shuttle. Costs ...", and Enter on it
+-- seemed to do nothing (Casey's play, 2026-12-01; the VM showed the build
+-- had started). s: kind, costs (a list or ""), cycles (text), remaining
+-- (the shown RemainingTextBlock, or "").
+function M.shuttle_build_text(s)
+    local tr = require("tr")
+    local cycles = s.cycles or ""
+    if (s.remaining or "") ~= "" then
+        local parts = { tr.fill("Building {s}", s.kind) }
+        if cycles:match("^%d+$") then
+            parts[#parts + 1] = tr.fill(cycles == "1" and "{n} cycle left" or "{n} cycles left", tonumber(cycles))
+        end
+        return table.concat(parts, ". ") .. "."
+    end
+    local parts = { "Build " .. s.kind }
+    if (s.costs or "") ~= "" then parts[#parts + 1] = "Costs " .. s.costs end
+    if cycles:match("^%d+$") then parts[#parts + 1] = cycles .. (cycles == "1" and " cycle" or " cycles") end
+    return table.concat(parts, ". ") .. "."
+end
+
+-- Whether a shuttle entry is a shuttle being built: it shows its remaining
+-- time and none of its buttons (VM, 2026-12-01: Build, Status and Remove
+-- all collapsed, so Down said "No buttons here"). A shuttle with a Status
+-- button showing a remaining time is something else (an assignment).
+function M.shuttle_is_building(s)
+    local r = s.remaining or ""
+    return r ~= "" and r:sub(1, 1) ~= "#" and not s.status_shown and not s.build_shown and not s.remove_shown
+end
+
+-- Every shuttle being built in a shown Shuttle bay window: entry path to
+-- its line, "Building Class 2 Shuttle. 12 cycles left." Paths and text
+-- only, no widgets kept.
+function M.shuttle_builds()
+    local out = {}
+    for _, w in ipairs(FindAllOf("WBP_ShuttleStatus_C") or {}) do
+        if w:IsValid() and path_of(w):find("^/Engine/Transient%.") and screen.shown(w) then
+            local wp = parts_of(w)
+            local remaining = plain(text_of(wp.RemainingTextBlock))
+            if M.shuttle_is_building({ remaining = remaining, status_shown = wp.StatusButton ~= nil,
+                    build_shown = wp.BuildButton ~= nil, remove_shown = wp.RemoveButton ~= nil }) then
+                local kind = plain(text_of(wp.Text_ShuttleType))
+                if kind == "" or kind:sub(1, 1) == "#" then kind = require("tr").word("shuttle") end
+                out[path_of(w)] = M.shuttle_build_text({ kind = kind, cycles = plain(text_of(wp.RequiredCycles_Text)), remaining = remaining })
+            end
+        end
+    end
+    return out
+end
+
+-- The first shuttle being built, or nil.
+function M.shuttle_building_text()
+    return M.new_build({}, M.shuttle_builds())
+end
+
+-- The line of a build that began since before was taken, or nil: a
+-- refused Build next to a shuttle already building says nothing (reviews,
+-- 2026-12-01).
+function M.new_build(before, after)
+    -- Only when there are more builds than before: if the window remade its
+    -- entries, an old build under a new path is not new (Fable, 2026-12-01).
+    local nb, na = 0, 0
+    for _ in pairs(before) do nb = nb + 1 end
+    for _ in pairs(after) do na = na + 1 end
+    if na <= nb then return nil end
+    local paths = {}
+    for p in pairs(after) do if before[p] == nil then paths[#paths + 1] = p end end
+    if #paths == 0 then return nil end
+    table.sort(paths)
+    return after[paths[1]]
+end
+
 function M.shuttle_label(b, path)
     local entry = path:match("^(.+)%.WidgetTree_%d+%.[%w_]+$")
     local w = entry and StaticFindObject(entry)
@@ -750,10 +823,13 @@ function M.shuttle_label(b, path)
         parts = { "Dismantle " .. kind }
         if list ~= "" then parts[#parts + 1] = "Returns " .. list end
     elseif name == "BuildButton" then
-        parts = { "Build " .. kind }
-        if list ~= "" then parts[#parts + 1] = "Costs " .. list end
-        local cycles = plain(text_of(wp.RequiredCycles_Text))
-        if cycles:match("^%d+$") then parts[#parts + 1] = cycles .. (cycles == "1" and " cycle" or " cycles") end
+        local remaining = plain(text_of(wp.RemainingTextBlock))
+        local text = M.shuttle_build_text({ kind = kind, costs = list,
+            cycles = plain(text_of(wp.RequiredCycles_Text)),
+            remaining = remaining:sub(1, 1) ~= "#" and remaining or "" })
+        local ok, en = pcall(function() return b:GetIsEnabled() end)
+        if ok and en == false then text = text .. " unavailable." end
+        return text
     else
         parts = { kind }
         local status = plain(text_of(wp.StatusInfoText))

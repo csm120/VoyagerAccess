@@ -1053,6 +1053,20 @@ local function pause_menu_up()
 end
 M.pause_menu_up = pause_menu_up
 
+-- Whether this Escape closed the pause menu: it is up, or focus is on one of
+-- its buttons, or focus moved off it within the last second. The game
+-- closes the menu before the mod reads the key, and the focus look after
+-- that input can already have moved focus off it: Escape 1.1 s after the
+-- menu opened was silent, with no log line (Casey's play, 2026-12-01).
+-- s.handled: the view was already said for that move by an earlier key
+-- (Enter on Resume, or a first Escape); not again (reviews, 2026-12-01).
+local pause_said_key = nil
+function M.escape_closes_pause(s)
+    if s.up or s.current_on_pause then return true end
+    if s.handled then return false end
+    return s.moved_from_pause == true and type(s.moved_age) == "number" and s.moved_age < 1
+end
+
 -- After Resume or Escape closed the pause menu: the view again, as the game
 -- shows it again (Casey's play, 2026-11-07: both were silent). The menu
 -- fades out and was still shown 500 ms later (VM, 2026-11-08), so it is
@@ -1080,6 +1094,10 @@ function M.view_after_pause()
             end
             if not pause_menu_up() then
                 print("[VoyagerAccess] pause menu closed, view again\n")
+                -- Only a close that was answered marks its key: an Escape
+                -- that opened the menu must not silence the next quick
+                -- close (Fable re-review, 2026-12-01).
+                pause_said_key = key_at
                 require("help").view_again()
                 -- Over a window the view is "other" and says nothing: an
                 -- away mission's outcome was silent after the pause menu
@@ -3150,7 +3168,12 @@ local function activate()
         -- Not over a conversation, which the cutscene input can outlive
         -- (Fable review, 2026-11-29).
         local okc, playing = pcall(function() return require("dialogue").cutscene_playing() and not require("dialogue").active() end)
-        if okc and playing then speech.say("Cutscene. Shift+Enter skips it.", true) end
+        -- Not again at once after the watch said it (GPT review, 2026-12-01).
+        local okr, recent = pcall(require("dialogue").cutscene_recently_said)
+        if okc and playing and not (okr and recent) then
+            speech.say("Cutscene. Shift+Enter skips it.", true)
+            pcall(require("dialogue").cutscene_said)
+        end
         return
     end
     -- An Aeroshuttle trade offer: its TRADE and DISMISS buttons cannot be
@@ -3224,6 +3247,29 @@ local function activate()
     -- Resume was silent (Casey's play, 2026-11-07).
     if current:find("WBP_PauseMenu_C", 1, true) and current:find("ResumeButton", 1, true) then
         M.view_after_pause()
+    end
+    -- A shuttle's Build button: once the build starts the entry has no
+    -- buttons, only the shuttle, a progress icon and its remaining cycles,
+    -- and the click was silent (Casey's play, 2026-12-01; VM: Down then said
+    -- "No buttons here"). Said once the game shows it: "Building Class 2
+    -- Shuttle. 12 cycles left." Not after another key, and nothing when no
+    -- build started (a refused build's own message is not talked over).
+    if current:find("WBP_ShuttleStatus_C", 1, true) and current:find("BuildButton$") then
+        local keys = require("keys")
+        local key_at = keys.key_count
+        local okb, before = pcall(require("rooms").shuttle_builds)
+        if not okb then before = {} end
+        ExecuteInGameThreadWithDelay(800, function()
+            pcall(function()
+                if keys.key_count ~= key_at then return end
+                local rooms = require("rooms")
+                local t = rooms.new_build(before, rooms.shuttle_builds())
+                if t then
+                    print("[VoyagerAccess] shuttle: " .. t .. "\n")
+                    speech.say(t, true)
+                end
+            end)
+        end)
     end
     -- The save window's Delete Profile only became "selected" on Enter; a
     -- real click opened its warning (full game, VM, 2026-10-15). The
@@ -4322,6 +4368,8 @@ function M.install()
     end
     keys.on("enter", function()
         last_nav = "go_in"   -- a panel may animate open first; focus moves in after
+        -- A cutscene this Enter starts is said once (dialogue.watch_cutscene).
+        pcall(require("dialogue").watch_cutscene)
         if act("popups.close_tutorial", require("popups").close_tutorial) then return end
         if ck("whatsnew.open", require("whatsnew").open) then return require("whatsnew").close() end
         if ck("hotkeys.open", require("hotkeys").open) then return require("hotkeys").repeat_item() end
@@ -4397,7 +4445,14 @@ function M.install()
         -- (GPT review, 2026-11-08).
         -- The game had already closed it when the mod read the key, every
         -- time in the VM (2026-11-08): focus on its button is what tells.
-        if pause_menu_up() or (current and current:find("WBP_PauseMenu_C", 1, true)) then
+        local m = moved
+        if M.escape_closes_pause({
+            up = pause_menu_up(),
+            current_on_pause = current ~= nil and current:find("WBP_PauseMenu_C", 1, true) ~= nil,
+            moved_from_pause = m ~= nil and type(m.from) == "string" and m.from:find("WBP_PauseMenu_C", 1, true) ~= nil,
+            moved_age = m and (os.clock() - m.at) or nil,
+            handled = m ~= nil and pause_said_key ~= nil and type(m.keys) == "number" and pause_said_key >= m.keys,
+        }) then
             M.view_after_pause()
         end
         -- Escape is the game's: its pause menu opens as for anyone. A mod
@@ -4554,6 +4609,14 @@ function M.install()
                 local nb = current and resolve(current)
                 if nb and require("screen").shown(nb) then return end
                 if M.virtual_active() or not require("rooms").window_open() then return end
+                -- A Shuttle bay whose only shuttle is being built: what it
+                -- shows, then the way out (VM, 2026-12-01).
+                local okt, t = pcall(require("rooms").shuttle_building_text)
+                if okt and t then
+                    speech.say(t, true)
+                    speech.say("Escape closes the room.", false)
+                    return
+                end
                 speech.say("No buttons here. Escape closes the window.", true)
             end)
         end)

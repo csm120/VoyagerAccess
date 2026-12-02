@@ -345,6 +345,12 @@ local function describe(r, with_deck, no_width)
         local okw, wide = pcall(require("construction").free_width_text, r.hull)
         if okw and wide then text = text .. ", " .. wide end
     end
+    -- A built room's width, after its name: a sighted player sees its length
+    -- on the deck (Casey, 2026-12-01, rearranging rooms).
+    if raw_name(t) ~= "None" and not no_width then
+        local okw, wide = pcall(require("construction").room_width_text, r.hull)
+        if okw and wide then text = text .. ", " .. wide end
+    end
     local state = room_state(r.hull, raw_name(t))
     local low = r.low or r.deck
     if raw_name(t) == "None" and state == "" and not deck_has_life(low) then state = "no life support" end
@@ -701,7 +707,24 @@ local function free_work_teams()
     local ok, n = pcall(function() return FindFirstOf("STVHeroManager"):GetUnassignedWorkTeamsAmount() end)
     return ok and n or nil
 end
-local function quick_action_text()
+-- The gap dismantling the room r would leave on the deck the player is on
+-- (construction.gap_text), for the Dismantle action's line. "" when unknown.
+-- w has only numbers (slot, deck, low): the hull is looked up again here,
+-- since this runs from a hover up to 2 s after the room was chosen and a
+-- hull is replaced when a build ends or a ruin is cleared (reviews,
+-- 2026-12-01: never keep a UObject across ticks).
+local function dismantle_gap(w)
+    if not (w and w.slot) then return "" end
+    local hull = hull_at(w.slot)
+    if not (hull and hull:IsValid()) then return "" end
+    local tall = decks_tall({ hull = hull })
+    local low = w.low or w.deck
+    if not low then return "" end
+    local row = math.max((w.deck or low) - (low - tall + 1), 0)
+    local ok, t = pcall(require("construction").gap_text, hull, row)
+    return (ok and t) or ""
+end
+local function quick_action_text(r)
     local a = hover_action
     if not a then return nil end
     local out = {}
@@ -726,6 +749,9 @@ local function quick_action_text()
     end
     for _, m in ipairs(a.more or {}) do
         local line = action_line(m.desc, m.key, m.hold)
+        -- Dismantle: how much empty space side by side it would leave
+        -- (Casey, 2026-12-01, rearranging rooms).
+        if line and m.name == "IA_SideView_DemolishRoom" then line = line .. dismantle_gap(r) end
         if line then out[#out + 1] = line end
     end
     if #out == 0 then return nil end
@@ -793,11 +819,12 @@ local function select(r, with_deck, prefix)
     -- hovered for say"; firefly82's proposal, 2026-10-24). The actions
     -- coming is still the sign that E acts on this room. Without the hover
     -- hook, or with the room already hovered, it is one line as before.
+    local where = { slot = slot, deck = r.deck, low = r.low }
     if hover_hooked and hover_slot ~= slot then
         print("[VoyagerAccess] ship: " .. text .. "\n")
         speech.say(text, true)
         when_hovered(slot, function()
-            local qa = (hover_slot == slot) and quick_action_text() or nil
+            local qa = (hover_slot == slot) and quick_action_text(where) or nil
             if qa then
                 print("[VoyagerAccess] ship: actions: " .. qa .. "\n")
                 speech.say(qa, false)
@@ -806,7 +833,7 @@ local function select(r, with_deck, prefix)
         return
     end
     when_hovered(slot, function()
-        local qa = (hover_slot == slot) and quick_action_text() or nil
+        local qa = (hover_slot == slot) and quick_action_text(where) or nil
         local said = qa and (text .. ". " .. qa) or text
         print("[VoyagerAccess] ship: " .. said .. "\n")
         speech.say(said, true)
@@ -1321,7 +1348,9 @@ local function install_hover(path)
             extra:get():ForEach(function(_, e)
                 local a = e:get()
                 if a and a:IsValid() then
-                    action.more[#action.more + 1] = { desc = a.ActionDescription:ToString(), key = key_for(a), hold = held_action(a) }
+                    local nm = nil
+                    pcall(function() nm = a:GetFName():ToString() end)
+                    action.more[#action.more + 1] = { desc = a.ActionDescription:ToString(), key = key_for(a), hold = held_action(a), name = nm }
                 end
             end)
         end)

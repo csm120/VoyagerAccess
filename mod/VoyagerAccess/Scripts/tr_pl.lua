@@ -154,6 +154,7 @@ return {
     ["{n} spaces"] = "{n} pola",
     ["{s} wide"] = "szerokość {s}",
     ["{s} wide and {n} decks tall"] = "szerokość {s}, wysokość w pokładach {n}",
+    [", leaves {s} empty side by side"] = ", zostawia wolne obok siebie: {s}",
     [", fits here"] = ", mieści się tutaj",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = ", nie mieści się: potrzebuje {s} wolne obok siebie na każdym z {n} pokładów, jeden pod drugim",
     ["Clear ruined rooms for more space"] = "Usuń zniszczone pomieszczenia, aby zyskać miejsce",

@@ -154,6 +154,7 @@ return {
     ["{n} spaces"] = "{n} ячейки",
     ["{s} wide"] = "ширина {s}",
     ["{s} wide and {n} decks tall"] = "ширина {s}, высота в палубах: {n}",
+    [", leaves {s} empty side by side"] = ", освободится подряд: {s}",
     [", fits here"] = ", помещается здесь",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = ", не помещается: нужно {s} свободно подряд на каждой из {n} палуб, одна под другой",
     ["Clear ruined rooms for more space"] = "Расчистите уничтоженные отсеки, чтобы освободить место",

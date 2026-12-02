@@ -154,6 +154,7 @@ return {
     ["{n} spaces"] = "{n}マス",
     ["{s} wide"] = "幅{s}",
     ["{s} wide and {n} decks tall"] = "幅{s}、高さ{n}デッキ",
+    [", leaves {s} empty side by side"] = "、解体後は{s}が横に並んで空きます",
     [", fits here"] = "、ここに入ります",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = "、入りません: 上下に並んだ{2}つのデッキで、それぞれ横に{1}の空きが必要です",
     ["Clear ruined rooms for more space"] = "荒廃した部屋を片付けると空きが増えます",

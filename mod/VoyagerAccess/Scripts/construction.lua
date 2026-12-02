@@ -7,7 +7,9 @@
 -- given.
 --
 -- Room slots are STVRoomHull actors with BP_GetSlotIndex(); a hull covers
--- GridSize.X slots, numbered left to right along a deck. Empty building
+-- GridSize.Y slots along a deck and GridSize.Z decks (superseded: this said
+-- GridSize.X, which is not the width; Casey's ship, 2026-12-01), numbered
+-- left to right along a deck. Empty building
 -- space is room type 0 ("None"), one slot per hull; clearing a ruined room
 -- leaves two of them side by side. STVConstructionManager.ConfirmBuild(Slot,
 -- RoomTypeToBuild) starts the build (work team, cycles and cost taken as
@@ -138,6 +140,60 @@ function M.free_width_text(hull)
     local ok, _, run = pcall(M.fit, hull, 1, 1)
     if not (ok and run and run >= 1) then return nil end
     return size_text(run, 1)
+end
+
+-- A built room's width in spaces: its hull's GridSize.Y, the cells it
+-- covers along the deck (Casey's ship, 2026-12-01: it matched every built
+-- room's config footprint, and gave ruined rooms their real 2 to 4, where
+-- the config said 1 for all of them). The type's footprint (the build
+-- ring's figure) is the fallback. nil for an empty space or when neither
+-- has a figure: never a guess.
+function M.room_width(hull)
+    if not (hull and hull:IsValid()) or empty(hull) then return nil end
+    local w = nil
+    pcall(function() w = math.floor(hull.GridSize.Y + 0.5) end)
+    if w and w >= 1 then return w end
+    w = nil
+    pcall(function()
+        local out = {}
+        room_config():GetRoomConfig(hull:GetRoomType(), 0, out)
+        w = math.floor(out.OutConfig.Extent.X + 0.5)
+    end)
+    return (w and w >= 1) and w or nil
+end
+
+-- A built room's width as the ship view says it ("3 spaces wide"): a
+-- sighted player sees how long a room is on its deck, and Casey could not
+-- tell what rearranging would free (2026-12-01).
+function M.room_width_text(hull)
+    local w = M.room_width(hull)
+    return w and size_text(w, 1) or nil
+end
+
+-- How many empty spaces side by side dismantling the room would leave on
+-- one of its decks (row: 0 for its top deck): its own width plus the empty
+-- spaces touching it on that deck. nil when the width is not known.
+function M.gap_if_removed(hull, row)
+    local w = M.room_width(hull)
+    if not w then return nil end
+    local free = empty_slots()
+    local gw = grid_width()
+    local s = hull:BP_GetSlotIndex() + (row or 0) * gw
+    local r = math.floor(s / gw)
+    local first, last = s, s + w - 1
+    while free[first - 1] and math.floor((first - 1) / gw) == r do first = first - 1 end
+    while free[last + 1] and math.floor((last + 1) / gw) == r do last = last + 1 end
+    return last - first + 1
+end
+
+-- Added to "Hold T: Dismantle": ", leaves 7 spaces empty side by side".
+function M.gap_text(hull, row)
+    local okg, n = pcall(M.gap_if_removed, hull, row)
+    if not (okg and n) then return nil end
+    -- The count translated first: the line pass did not reach "6 spaces"
+    -- inside Japanese, which has no word break after it (reviews, 2026-12-01).
+    local tr = require("tr")
+    return tr.fill(", leaves {s} empty side by side", tr.fill(n == 1 and "{n} space" or "{n} spaces", n))
 end
 
 -- Added to a room choice's reading: its size and whether it fits.

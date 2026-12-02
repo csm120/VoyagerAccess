@@ -149,6 +149,7 @@ return {
     ["{n} spaces"] = "{n} cases",
     ["{s} wide"] = "{s} de large",
     ["{s} wide and {n} decks tall"] = "{s} de large et {n} ponts de haut",
+    [", leaves {s} empty side by side"] = ", libère {s} côte à côte",
     [", fits here"] = ", tient ici",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = ", ne tient pas : il faut {s} vides côte à côte sur {n} ponts, l'un sous l'autre",
     ["Clear ruined rooms for more space"] = "Déblayez les pièces en ruine pour avoir plus de place",

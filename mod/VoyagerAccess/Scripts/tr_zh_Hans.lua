@@ -149,6 +149,7 @@ return {
     ["{n} spaces"] = "{n}格",
     ["{s} wide"] = "宽{s}",
     ["{s} wide and {n} decks tall"] = "宽{s}，高{n}层甲板",
+    [", leaves {s} empty side by side"] = "，拆除后并排空出{s}",
     [", fits here"] = "，可以放在这里",
     [", does not fit: it needs {s} empty side by side on {n} decks, one under the other"] = "，放不下：需要在上下相连的{2}层甲板上各有并排的{1}空位",
     ["Clear ruined rooms for more space"] = "清理损毁房间可获得更多空间",
