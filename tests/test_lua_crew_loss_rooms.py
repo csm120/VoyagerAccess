@@ -100,6 +100,22 @@ class CrewLossRoomsTests(unittest.TestCase):
         said = self.M.text_from(self.parts, "/Engine/Transient.X:WBP_CrewLossInfoWidget_C_1")
         self.assertIn("Cubierta 5: Bodega de carga", said)
 
+    # Casey's play, 2026-12-03: deck 10 was "Deck. 10. Stellar Cartography":
+    # its number came as one text, and only single digits were joined.
+    def test_two_digit_deck_in_one_text(self):
+        rows = [["HeaderTextBlock", "Warning"], ["DeckLabel", "Deck"], ["DeckNumber", "10"],
+                ["RoomsLost", "Stellar Cartography"]]
+        self.lua.globals().TEXTS = self.lua.table_from([self.lua.table_from(r) for r in rows])
+        said = self.M.text_from(self.parts, "/Engine/Transient.X:WBP_CrewLossInfoWidget_C_1")
+        self.assertIn("Deck 10: Stellar Cartography", said)
+
+    def test_two_digit_deck_one_digit_per_box(self):
+        rows = [["HeaderTextBlock", "Warning"], ["DeckLabel", "Deck"], ["DeckNumber", "1"], ["DeckNumber", "2"],
+                ["RoomsLost", "Sickbay"]]
+        self.lua.globals().TEXTS = self.lua.table_from([self.lua.table_from(r) for r in rows])
+        said = self.M.text_from(self.parts, "/Engine/Transient.X:WBP_CrewLossInfoWidget_C_1")
+        self.assertIn("Deck 12: Sickbay", said)
+
     # Negative twin: a plain report keeps the plain reading.
     def test_other_report_reads_plainly(self):
         self.lua.execute('CLASS = "WBP_CommonInfoWidget_C"')

@@ -343,6 +343,7 @@ return {
     ["Enter uses one."] = "Enter нажимает кнопку.",
     ["Left and Right switch tabs."] = "Стрелки влево и вправо переключают вкладки.",
     ["Escape closes the room."] = "Escape закрывает отсек.",
+    ["R reads their names."] = "R читает их имена.",
     ["Escape or Backspace closes the room."] = "Escape или Backspace закрывает отсек.",
     ["Up and Down move between the options."] = "Стрелки вверх и вниз перемещают между вариантами.",
     ["Where an option can take a hero, Left and Right choose one first."] = "Если для варианта можно выбрать героя, сначала выберите его стрелками влево и вправо.",
@@ -965,6 +966,10 @@ return {
     -- view.lua
     ["Close the window first"] = "Сначала закройте окно",
     ["Cannot switch view here"] = "Здесь нельзя переключить вид",
+    ["Setting course, one moment."] = "Прокладываю курс, минутку.",
+    ["The view did not change while Voyager travels."] = "Вид не сменился, пока «Вояджер» в пути.",
+    ["Already on the System map."] = "Уже на карте системы.",
+    ["Already in the ship view."] = "Уже в виде корабля.",
     ["Wait one cycle"] = "Ждать один цикл",
     ["Incoming calls"] = "Входящие вызовы",
     ["No buttons here. Escape closes the window."] = "Здесь нет кнопок. Escape закрывает окно.",

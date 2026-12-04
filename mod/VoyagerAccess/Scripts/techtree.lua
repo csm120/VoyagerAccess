@@ -543,6 +543,13 @@ local function view_text(view, start, abort)
 end
 
 local view_said = nil
+-- A tab switch is under way: the panel it hides is not said closed. Its
+-- "list again" line cut off the new tab's name (Casey's play, 2026-12-03,
+-- twice). Set by switch_tab; ends when the panel's close is seen (quietly)
+-- or 2 s on, since the grid could refresh with the old panel still up (GPT
+-- and Fable reviews, 2026-12-03).
+local tab_switching = false
+local tab_switch_until = -100
 
 function M.panel_open()
     local ok, v = pcall(selected_view)
@@ -838,6 +845,24 @@ local function research_changed()
     end)
 end
 
+-- The new tab is about to be said: a panel the switch hid is closed
+-- quietly here, whichever of this and the poll comes first.
+-- A panel still up waits for the poll to see it close (quietly).
+local function tab_switched()
+    if not view_said then
+        tab_switching = false
+    elseif not selected_view() then
+        view_said = nil
+        panel_closed_at = os.clock()
+        tab_switching = false
+    end
+end
+
+local function start_tab_switch()
+    tab_switching = true
+    tab_switch_until = os.clock() + 2
+end
+
 function M.switch_tab(dir)
     if building then return true end
     local ts = tabs()
@@ -845,7 +870,9 @@ function M.switch_tab(dir)
         -- Right goes on to the first category, Left back to the last.
         local t = dir > 0 and ts[1] or ts[#ts]
         if t then
-            show_tab(t.path, function()
+            start_tab_switch()
+            local shown = show_tab(t.path, function()
+                tab_switched()
                 pcall(function()
                     if refresh(false) then
                         speech.say(require("tr").fill("{s} tab", list.tab), true)
@@ -853,6 +880,8 @@ function M.switch_tab(dir)
                     end
                 end)
             end)
+            -- The tab button gone: no callback will end the switch.
+            if not shown then tab_switching = false end
         end
         return true
     end
@@ -863,7 +892,9 @@ function M.switch_tab(dir)
         return true
     end
     local name = dir < 0 and "PreviousTabButton" or "NextTabButton"
+    start_tab_switch()
     after_grid(function()
+        tab_switched()
         pcall(function()
             if refresh(false) then
                 speech.say(require("tr").fill("{s} tab", list.tab), true)
@@ -940,8 +971,11 @@ local function poll()
             -- Closed (Escape): say where the list is again.
             view_said = nil
             panel_closed_at = os.clock()
-            -- R has just said it (say_again, which can run first).
-            if os.clock() - last_again >= 1 then say(true) end
+            -- R has just said it (say_again, which can run first); a tab
+            -- switch says its own tab and item.
+            local quiet = tab_switching and os.clock() < tab_switch_until
+            tab_switching = false
+            if not quiet and os.clock() - last_again >= 1 then say(true) end
         end
     end
 end

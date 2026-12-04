@@ -735,6 +735,36 @@ local trip = nil      -- { name, path, progress, half }: the trip under way
 local pending = nil   -- { name, path }: a course the mod is setting now
 local waiting = nil   -- { name, path, busy, token }: after an arrival
 local set_course      -- below run(), which calls it
+-- os.time() when the newest Set course request began, until it ends. V
+-- pressed while the mod aimed switched to the ship view, both holds missed
+-- and DeclareTravel sent Voyager off from there; the trip stuck at 51
+-- percent (Casey's play, 2026-12-03). Set from Shift+Enter's selection on;
+-- every end clears it. A request with three zoom-outs and a second hold
+-- runs to about 9.7 s (GPT and Fable reviews), so 12 s bounds a request
+-- whose end was not seen.
+local course_since = nil
+-- Each aim's own number: an older step clears only its own aim (Shift+Enter's
+-- stale selection cleared the newer request's; Fable re-review, 2026-12-03).
+local aim_id = 0
+local function aim_start()
+    aim_id = aim_id + 1
+    course_since = os.time()
+    return aim_id
+end
+local function aim_end(id)
+    if id == nil or id == aim_id then course_since = nil end
+end
+function M.course_aiming()
+    return course_since ~= nil and os.time() - course_since <= 12
+end
+-- The game's own answer to "is Voyager travelling", or false.
+function M.travelling()
+    local ok, yes = pcall(function()
+        local j = FindFirstOf("STVJourneySubsystem")
+        return j and j:IsValid() and j:IsTravelling() and true or false
+    end)
+    return ok and yes or false
+end
 
 -- The game's reason for a refused course, from its red error toast
 -- (WBP_Toast_Error_C's RichText: "You cannot travel here: Progress main
@@ -911,6 +941,7 @@ local function on_started()
     -- Only the mod's own course (pending): a move the game starts by itself
     -- must not cut a hold short of the game's 0.6 s (Fable review).
     if holding and pending then holding.stop("the trip started") end
+    course_since = nil
     local name, path = nil, nil
     if pending then name, path = pending.name, pending.path end
     pcall(function()
@@ -1346,6 +1377,13 @@ local course_token = 0
 -- and leaves the pawn's PoiSelectedForTravel empty. True when the call was
 -- made; "not set" is said if Voyager is not travelling 1.5 s later.
 local function declare_travel(name, path)
+    -- Never from the ship view: the one trip it started there stuck at 51
+    -- percent with the view locked (Casey's play, 2026-12-03). The player
+    -- hears "not set" and can choose Set course again on the map.
+    if require("ship").active() then
+        print("[VoyagerAccess] course: DeclareTravel not from the ship view\n")
+        return false
+    end
     local ok, made = pcall(function()
         local j = FindFirstOf("STVJourneySubsystem")
         local ship = voyager()
@@ -1376,7 +1414,7 @@ local function declare_travel(name, path)
             moving = j and j:IsValid() and j:IsTravelling() and true or false
         end)
         if moving then return on_started() end
-        pending = nil
+        pending, course_since = nil, nil
         print("[VoyagerAccess] course: DeclareTravel did not move\n")
         speech.say("The course for " .. name .. " was not set. Press Enter and choose Set course again.", false)
     end)
@@ -1390,6 +1428,7 @@ set_course = function(name, path, zooms, tok, again)
         -- A new destination: the old one's hold stops now, not at its bound
         -- (GPT review, 2026-10-26).
         if holding then holding.stop("new course") end
+        aim_start()
     end
     local function stale() return tok ~= course_token end
     waiting = nil
@@ -1399,14 +1438,16 @@ set_course = function(name, path, zooms, tok, again)
     local seq_before = M.toast_seq()
     local q0 = pawn()
     local a0 = StaticFindObject(path)
-    if not (q0 and a0 and a0:IsValid()) then return end
+    -- Every end of the request clears the aim (V said "Setting course"
+    -- after it had ended; GPT and Fable reviews, 2026-12-03).
+    if not (q0 and a0 and a0:IsValid()) then course_since = nil return end
     if zooms == 0 then pcall(function() q0:SetFocusPoint(a0) end) end
     ExecuteInGameThreadWithDelay(zooms == 0 and 900 or 600, function()
         if stale() then return end
-        pcall(function()
+        local okc = pcall(function()
             local q = pawn()
             local a = StaticFindObject(path)
-            if not (q and a and a:IsValid()) then return end
+            if not (q and a and a:IsValid()) then course_since = nil return end
             if zooms < 3 and on_screen(a) == false then
                 local okz = pcall(function() q.TargetZoom = math.min((q.TargetZoom or 30000) * 2, 250000) end)
                 if okz then
@@ -1429,6 +1470,7 @@ set_course = function(name, path, zooms, tok, again)
                 if not hold_set_course() then
                     pending = nil
                     if declare_travel(name, path) then return end
+                    course_since = nil
                     speech.say("The course for " .. name .. " was not set. Press Enter and choose Set course again.", false)
                     return
                 end
@@ -1469,6 +1511,7 @@ set_course = function(name, path, zooms, tok, again)
                     -- hold (the game will refuse it the same way).
                     local okr, why = pcall(M.refusal_for, path, toast_before, seq_before)
                     if okr and why then
+                        course_since = nil
                         print("[VoyagerAccess] course: refused: " .. why .. "\n")
                         M.say_refusal(why)
                         return
@@ -1491,12 +1534,14 @@ set_course = function(name, path, zooms, tok, again)
                     -- sector 1, 2026-10-26); 0.3.81 and before had this
                     -- step (forum player whose game never took the pointer).
                     if not busy and not stale() and declare_travel(name, path) then return end
+                    course_since = nil
                     if not busy then
                         speech.say("The course for " .. name .. " was not set. Press Enter and choose Set course again.", false)
                     end
                 end)
             end)
         end)
+        if not okc then course_since = nil end
     end)
 end
 
@@ -1564,6 +1609,8 @@ local function select_in_game(p, done)
     end
     local function give_up()
         if selecting == job then selecting = nil end
+        -- Shift+Enter's selection given up: no course follows.
+        if job.course then aim_end(job.course) end
         pcall(require("popups").restore, forgotten)
     end
     -- The camera glides to a point for about 0.9 s after an arrow
@@ -1609,7 +1656,8 @@ local function on_panel_read()
     -- read again while the pointer moves.
     if not (job and job.tapped) then return end
     selecting = nil
-    if selected == job.path and menu ~= nil then job.done(true) end
+    if selected == job.path and menu ~= nil then job.done(true)
+    elseif job.course then aim_end(job.course) end
 end
 M.on_panel_read = on_panel_read
 
@@ -1779,10 +1827,13 @@ function M.course_key()
     -- 2026-11-07).
     ACTIONS, menu, list_said, menu_map = BASE_ACTIONS, 2, true, map
     local popups = require("popups")
+    local my_aim = nil   -- this selection's aim (aim_start below)
     local function go()
         -- The panel's mute ends with the selection, however it ends: it
         -- swallowed a later Enter's panel within its 3 s (reviews, 2026-11-08).
         popups.mute_panel_until = nil
+        -- The selection's aim ends here; set_course starts its own.
+        aim_end(my_aim)
         if menu == nil then return end   -- Backspace or a move in between
         menu = nil
         if not context_active(map) then return end
@@ -1794,7 +1845,11 @@ function M.course_key()
     -- The selection's panel is not said: the point was heard on the arrow
     -- (Casey, 2026-11-07). Only while a selection is under way: none on the
     -- Sector Map or when it cannot be made.
+    -- V during the selection (up to 3.5 s) switched the view and the
+    -- course was lost (GPT review, 2026-12-03): the aim starts now.
+    my_aim = aim_start()
     if select_in_game(pnow, go) then
+        if selecting then selecting.course = my_aim end
         popups.mute_panel_until = os.clock() + 3
     else
         go()

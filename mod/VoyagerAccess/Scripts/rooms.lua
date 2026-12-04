@@ -1126,7 +1126,38 @@ function M.allies_text()
     return nil
 end
 
-function M.crew_text()
+-- The inhabitants line from the count text ("12/12") and rows { name, cond,
+-- work }. full: every name, condition and workplace. Otherwise only the
+-- count and how many share each condition (Casey, 2026-12-01: Emergency
+-- Quarters opened on all twelve names); R and the Crew Info tab read them.
+function M.crew_line(count, rows, full)
+    local a, b = tostring(count or ""):match("^(%d+)%s*/%s*(%d+)$")
+    local head = a and ("Inhabitants " .. a .. " of " .. b) or "Inhabitants"
+    if #rows == 0 then return head .. "." end
+    if full then
+        local items = {}
+        for _, r in ipairs(rows) do
+            local item = r.name or ""
+            if r.cond then item = item .. ", " .. r.cond end
+            if r.work then item = item .. ", " .. r.work end
+            items[#items + 1] = item
+        end
+        return head .. ": " .. table.concat(items, "; ") .. "."
+    end
+    local order, n = {}, {}
+    for _, r in ipairs(rows) do
+        if r.cond then
+            if not n[r.cond] then n[r.cond] = 0 order[#order + 1] = r.cond end
+            n[r.cond] = n[r.cond] + 1
+        end
+    end
+    local conds = {}
+    for _, c in ipairs(order) do conds[#conds + 1] = n[c] .. " " .. c end
+    local line = head .. (#conds > 0 and (": " .. table.concat(conds, ", ")) or "") .. "."
+    return line .. require("hints").text("crew_names_r", " R reads their names.")
+end
+
+function M.crew_text(full)
     local module = nil
     for _, w in ipairs(FindAllOf("WBP_CrewQuartersInteraction_C") or {}) do
         if w:IsValid() and path_of(w):find("^/Engine/Transient%.") and screen.shown(w) then module = w end
@@ -1146,18 +1177,15 @@ function M.crew_text()
     local items = {}
     for _, row in ipairs(rows) do
         local rp = parts_of(row.r)   -- by name, not Blueprint fields (parts_of)
-        local item = plain(text_of(rp.CrewName))
+        local name = plain(text_of(rp.CrewName))
         local cond = plain(text_of(rp.Condition))
         local work = plain(text_of(rp.Workplace))
-        if cond ~= "" and cond ~= "-" then item = item .. ", " .. require("tr").lower(cond) end
-        if work ~= "" and work ~= "-" then item = item .. ", " .. work end
-        if item ~= "" then items[#items + 1] = item end
+        local item = { name = name }
+        if cond ~= "" and cond ~= "-" then item.cond = require("tr").lower(cond) end
+        if work ~= "" and work ~= "-" then item.work = work end
+        if name ~= "" or item.cond or item.work then items[#items + 1] = item end
     end
-    local count = plain(text_of(parts_of(module).CrewCount))
-    local a, b = count:match("^(%d+)%s*/%s*(%d+)$")
-    local head = a and ("Inhabitants " .. a .. " of " .. b) or "Inhabitants"
-    if #items == 0 then return head .. "." end
-    return head .. ": " .. table.concat(items, "; ") .. "."
+    return M.crew_line(plain(text_of(parts_of(module).CrewCount)), items, full)
 end
 
 -- The Aeroshuttle Bay's Trading tab: "New trade offer in 14 cycles.
@@ -1324,7 +1352,7 @@ function M.tab_shown(window)
     local t = nil
     for _, f in ipairs({ M.patients_text, M.trading_text, M.crew_text, M.biolab_text,
             M.workteams_text, M.allies_text }) do
-        local okf, s = pcall(f)
+        local okf, s = pcall(f, true)   -- a chosen tab: every inhabitant
         if okf and s then t = s break end
     end
     if t then require("speech").say(t, false) end
@@ -1463,7 +1491,10 @@ end
 
 -- Read when a room window opens: name, level, state, and the description.
 local page_logged = false   -- first tab page reader error logged
-function M.window_text(path)
+-- mode "announce" (the window opening): the short inhabitants line; R gets
+-- every name.
+function M.window_text(path, mode)
+    local full_crew = mode ~= "announce"
     -- Shown inside the window, not up to the screen: a room window opened a
     -- second time is read while it still fades in, and every text counted as
     -- hidden, so it was read as "Room." (demo, VM, 2026-10-21).
@@ -1497,7 +1528,7 @@ function M.window_text(path)
     local okp, patients = pcall(M.patients_text)
     if okp and patients then out[#out + 1] = patients end
     -- Quarters open on Crew Info.
-    local okc, crew = pcall(M.crew_text)
+    local okc, crew = pcall(M.crew_text, full_crew)
     if okc and crew then out[#out + 1] = crew end
     -- The tab can show a moment after the window: a working Sickbay with
     -- five patients said only "Sick bay, level 1, active, uses 7 energy"
@@ -1512,7 +1543,7 @@ function M.window_text(path)
             -- the later ones (2026-11-25 review).
             local function page()
                 for _, read in ipairs({ M.patients_text, M.crew_text, M.biolab_text, M.workteams_text, M.allies_text }) do
-                    local ok, t = pcall(read)
+                    local ok, t = pcall(read, full_crew)
                     if ok and t then return t end
                     if not ok and not page_logged then
                         page_logged = true

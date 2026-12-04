@@ -1570,11 +1570,15 @@ local function energy_loss(_, path)
             rows[#rows + 1] = string.format("%s %s, was %s", l, b, a)
             i = i + 3
         elseif t[i] == "Deck" or t[i]:sub(1, 1) == "\1" then
-            -- The deck number is a digit per box: "Deck. 0. 5".
+            -- The deck number is a digit per box: "Deck. 0. 5". Deck 10
+            -- came as one text, said "Deck. 10." (Casey's play, 2026-12-03):
+            -- up to two digits, in one text or two.
             local label = t[i]:sub(1, 1) == "\1" and t[i]:sub(2) or "Deck"
             local digits = ""
             i = i + 1
-            while t[i] and t[i]:match("^%d$") do digits, i = digits .. t[i], i + 1 end
+            while t[i] and #digits < 2 and t[i]:match("^%d%d?$") and #digits + #t[i] <= 2 do
+                digits, i = digits .. t[i], i + 1
+            end
             out[#out + 1] = label .. " " .. (tonumber(digits) or digits)
             if t[i] and not t[i]:match("^%-?%d+$") then
                 out[#out] = out[#out] .. ": " .. t[i]
@@ -2255,7 +2259,8 @@ local LAYOUTS = { WBP_SandboxSectorResult_C = sandbox_result, WBP_LeaveSector_C 
         for i, s in ipairs(out) do out[i] = (s:gsub("%.%s*$", "")) end
         return table.concat(out, ". ") .. "."
     end,
-    WBP_RoomManagementV2_C = function(_, path) return require("rooms").window_text(path) end,
+    -- mode "announce": the short inhabitants line (rooms.crew_line).
+    WBP_RoomManagementV2_C = function(_, path, mode) return require("rooms").window_text(path, mode) end,
     WBP_AwayMissionLoadout_C = function() return require("awaymission").window_text() end,
     WBP_AwayMissionOutcome_C = function(_, path) return require("awaymission").outcome_text(path) end }
 -- The main menu's Delete Profile warning has the same parts.
@@ -2321,7 +2326,7 @@ function M.text_from(parts, path, mode)
     -- "POIDetailView".
     local w = StaticFindObject(path)
     local cls = (w and w:IsValid()) and w:GetClass():GetFName():ToString() or nil
-    if cls and LAYOUTS[cls] then return LAYOUTS[cls](parts, path) end
+    if cls and LAYOUTS[cls] then return LAYOUTS[cls](parts, path, mode) end
     -- The order wheel keeps repeats: two systems share a name ("Weapons"
     -- bow and aft) and can share a figure, and "Engines. 19. 50." dropped
     -- the second Weapons (Casey's play, Array battle, 2026-11-28).

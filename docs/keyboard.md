@@ -90,8 +90,9 @@ follows them.
    of the room, as the game does; the mod says "removed" (Casey,
    2026-10-23). Sickbay's Manage Patients tab reads
    each patient with their condition and the cycles to recover; a quarters
-   room's Crew Info tab reads its inhabitants with their condition and
-   where they work; the Bridge's
+   room opens on how many live there and how many are injured or sick,
+   and R (or switching to its Crew Info tab) reads each inhabitant with
+   their condition and where they work; the Bridge's
    Combat Allies tab reads the ally's combat power, recruitment cost and
    upkeep. Rooms say their
    place on the deck ("3 of 6"). J lists the ship's rooms (not ruined rooms

@@ -1,5 +1,17 @@
 # New in Voyager Access
 
+## Thursday December 3rd 2026
+
+Version 0.4.15
+
+- New: a quarters room opens on a short line, like "Inhabitants 12 of 12: 2 injured." R, or switching to its Crew Info tab, reads each inhabitant by name.
+- Fixed: pressing V while the mod was still setting a course could switch to the ship view, and the trip could then stop partway. V now waits and says "Setting course, one moment.", and the mod no longer starts a trip from the ship view. If a trip still stops partway, please report it.
+- New: when you press V during a trip and the game keeps the map, you hear "The view did not change while Voyager travels." and how far the trip has got, where V used to say "Ship view" anyway.
+- Fixed: V over a conversation, a cutscene, or the conversation that starts a mission said "Ship view" while the map stayed. It now says "Close the window first" or "Cannot switch view here".
+- Fixed: in the N list, System map while already on the System Map, or Ship view while in the ship view, did nothing. You now hear "Already on the System map." or "Already in the ship view." System map from the Sector Map now says "System map" too.
+- Fixed: in the tech tree, switching tabs with a technology's details open cut off the new tab's name.
+- Fixed: the energy loss report says "Deck 10" where it said "Deck. 10."
+
 ## Tuesday December 1st 2026
 
 Version 0.4.14

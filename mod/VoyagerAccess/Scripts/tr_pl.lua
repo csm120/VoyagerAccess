@@ -343,6 +343,7 @@ return {
     ["Enter uses one."] = "Enter używa przycisku.",
     ["Left and Right switch tabs."] = "Strzałki w lewo i w prawo przełączają zakładki.",
     ["Escape closes the room."] = "Escape zamyka pomieszczenie.",
+    ["R reads their names."] = "R odczytuje ich imiona.",
     ["Escape or Backspace closes the room."] = "Escape lub Backspace zamyka pomieszczenie.",
     ["Up and Down move between the options."] = "Strzałki w górę i w dół przechodzą między opcjami.",
     ["Where an option can take a hero, Left and Right choose one first."] = "Gdy opcja może zabrać bohatera, najpierw wybierz go strzałkami w lewo i w prawo.",
@@ -965,6 +966,10 @@ return {
     -- view.lua
     ["Close the window first"] = "Najpierw zamknij okno",
     ["Cannot switch view here"] = "Tutaj nie można przełączyć widoku",
+    ["Setting course, one moment."] = "Wyznaczanie kursu, chwileczkę.",
+    ["The view did not change while Voyager travels."] = "Widok nie zmienił się podczas podróży Voyagera.",
+    ["Already on the System map."] = "Już na mapie układu.",
+    ["Already in the ship view."] = "Już w widoku statku.",
     ["Wait one cycle"] = "Zaczekaj jeden cykl",
     ["Incoming calls"] = "Połączenia przychodzące",
     ["No buttons here. Escape closes the window."] = "Tu nie ma przycisków. Escape zamyka okno.",

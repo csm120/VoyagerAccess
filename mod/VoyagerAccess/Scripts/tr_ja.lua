@@ -343,6 +343,7 @@ return {
     ["Enter uses one."] = "Enterでボタンを使います。",
     ["Left and Right switch tabs."] = "左右矢印でタブを切り替えます。",
     ["Escape closes the room."] = "Escapeで部屋を閉じます。",
+    ["R reads their names."] = "Rで名前を読み上げます。",
     ["Escape or Backspace closes the room."] = "EscapeまたはBackspaceで部屋を閉じます。",
     ["Up and Down move between the options."] = "上下矢印で選択肢を移動します。",
     ["Where an option can take a hero, Left and Right choose one first."] = "ヒーローを送れる選択肢では、先に左右矢印でヒーローを選びます。",
@@ -965,6 +966,10 @@ return {
     -- view.lua
     ["Close the window first"] = "先にウィンドウを閉じてください",
     ["Cannot switch view here"] = "ここでは表示を切り替えられません",
+    ["Setting course, one moment."] = "針路を設定中です。少々お待ちください。",
+    ["The view did not change while Voyager travels."] = "ヴォイジャーの航行中は表示が切り替わりませんでした。",
+    ["Already on the System map."] = "すでに星系図です。",
+    ["Already in the ship view."] = "すでに艦内ビューです。",
     ["Wait one cycle"] = "1サイクル待機",
     ["Incoming calls"] = "着信",
     ["No buttons here. Escape closes the window."] = "ここにはボタンがありません。Escapeでウィンドウを閉じます。",

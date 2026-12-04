@@ -40,19 +40,82 @@ local function find(name)
     return nil
 end
 
-function M.toggle()
+-- The conversation that starts a mission (WBP_MultipleChoiceWidget): a
+-- window holding focus, "menu" to help.context, as any focused game button
+-- is (the build ring, the map's action list, where V works).
+local function mission_window_open()
+    local ok, yes = pcall(function()
+        for _, p in ipairs(require("popups").open_windows() or {}) do
+            if tostring(p):find("WBP_MultipleChoiceWidget", 1, true) then return true end
+        end
+        return false
+    end)
+    return ok and yes or false
+end
+
+-- Why the view cannot change now, said; true when it was refused. For V
+-- and for N's Ship view and System map.
+local function view_refused()
     -- Not behind a window: V switched the map behind an open Research
-    -- Report (VM, 2026-10-15).
-    if require("focus").virtual_window_open() then
+    -- Report (VM, 2026-10-15). Nor over the mission conversation, where
+    -- the game ignores the click and V said "Ship view" (VM, 2026-12-03).
+    if require("focus").virtual_window_open() or mission_window_open() then
         speech.say("Close the window first", true)
-        return
+        return true
     end
+    -- Not over a conversation, cutscene or narration: the game ignores the
+    -- click there.
+    local ctx = require("help").context()
+    if ctx == "dialogue" or ctx == "cutscene" or ctx == "story" then
+        speech.say("Cannot switch view here", true)
+        return true
+    end
+    -- Not while the mod aims Set course: V then switched to the ship view,
+    -- both holds missed and the fallback trip stuck (Casey's play,
+    -- 2026-12-03).
+    if require("system").course_aiming() then
+        speech.say("Setting course, one moment.", true)
+        return true
+    end
+    return false
+end
+
+-- After a click on the Ship button during a trip: the game may keep the
+-- map (the button stays shown and the click does nothing; Casey's play,
+-- 2026-12-03, where every V said "Ship view"). If the map is still in
+-- front 1.8 s later (the view settles about 1.6 s after the key) and the
+-- trip goes on, the player hears why, with its progress. Not after an
+-- arrival or a window over the map (GPT and Fable reviews, 2026-12-03).
+local trip_check = 0   -- the newest check; an older one says nothing
+local function check_trip_hold()
+    trip_check = trip_check + 1
+    local mine = trip_check
+    ExecuteInGameThreadWithDelay(1800, function()
+        if mine ~= trip_check then return end
+        pcall(function()
+            local sys = require("system")
+            if require("ship").active() then return end
+            if not sys.travelling() then return end
+            if require("help").context() ~= "system" then return end
+            speech.say("The view did not change while Voyager travels.", true)
+            local st = sys.travel_status()
+            if st then speech.say(st, false) end
+        end)
+    end)
+end
+
+function M.toggle()
+    if view_refused() then return end
+    local sys = require("system")
     local to_map = require("ship").active()
     local b = find(to_map and "ShowSystemButton" or "ShowShipButton")
     if not b then
         speech.say("Cannot switch view here", true)
         return
     end
+    -- On a trip nothing is said now: help.lua announces the ship view if
+    -- it comes (check_trip_hold).
+    local trip_hold = (not to_map) and sys.travelling()
     b:HandleButtonPressed()
     b:HandleButtonReleased()
     b:HandleButtonClicked()
@@ -63,6 +126,10 @@ function M.toggle()
         local ship = require("ship")
         if ship.list_open() then ship.list_dismiss() end
     end)
+    if trip_hold then
+        check_trip_hold()
+        return
+    end
     -- Said at once: the full line waits for the view to settle, about 1.6 s
     -- after the key (VM log, 2026-10-17), and a player found the keys
     -- sluggish (forum, TheRev, 2026-10-17). help.lua then says only what is
@@ -365,6 +432,24 @@ function M.nav_enter()
         return
     end
     nav_items = nil
+    -- The view already up: the game ignores the click and help.lua says
+    -- only a change, so Enter was silent (Casey's play, 2026-12-03).
+    -- The Sector Map is "system" to help.context too, and N's System map
+    -- is the way out of it (GPT and Fable reviews, 2026-12-03).
+    local ctx = require("help").context()
+    local view_item = it[2] == "ShowSystemButton" or it[2] == "ShowShipButton"
+    if it[2] == "ShowSystemButton" and ctx == "system" and not require("system").sector() then
+        speech.say("Already on the System map.", true)
+        return
+    elseif it[2] == "ShowShipButton" and ctx == "ship" then
+        speech.say("Already in the ship view.", true)
+        return
+    end
+    -- V's checks: N's Ship view switched mid-aim and was silent on a stuck
+    -- trip (GPT and Fable reviews, 2026-12-03).
+    if view_item and view_refused() then return end
+    local trip_hold = it[2] == "ShowShipButton" and require("system").travelling()
+    local from_sector = it[2] == "ShowSystemButton" and require("system").sector()
     local b = find(it[2])
     if not b then
         speech.say(label(it) .. " is not available here", true)
@@ -390,6 +475,13 @@ function M.nav_enter()
     b:HandleButtonPressed()
     b:HandleButtonReleased()
     b:HandleButtonClicked()
+    if trip_hold then check_trip_hold() end
+    -- help.lua takes both maps for "system" and announces no change, so
+    -- the System map came silently after the Sector Map (VM, 2026-12-03).
+    if from_sector then
+        speech.say(label(it), true)
+        return
+    end
     -- Ship view and System map are announced by help.lua once they are up.
     -- The Sector map is named here, and help.lua then says only what is
     -- selected: "Sector map" came twice (VM, 2026-10-21).
