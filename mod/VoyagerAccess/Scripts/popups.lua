@@ -1515,12 +1515,13 @@ local function energy_loss(_, path)
         -- knows it (Spanish "Cubierta" was read as "Cubierta. 0. 5.", GPT
         -- review, 2026-11-28).
         if name == "DeckLabel" then return "\1" .. s end
+        -- The reason is marked "\2" so the room count can follow it.
         if name == "EnergyLossReason" then
             if type(raw) ~= "string" or not raw:find("\n", 1, true) then
                 -- No line break to go by: the old rule, in English only,
                 -- where nouns are not capitalized ("Warp Core" kept whole).
-                if not require("language").english() then return false end
-                return (s:gsub("(%l) (%u%l*)", function(a, word)
+                if not require("language").english() then return "\2" .. s end
+                return "\2" .. (s:gsub("(%l) (%u%l*)", function(a, word)
                     if require("text").name_tail(word) then return a .. " " .. word end
                     return a .. ". " .. word
                 end))
@@ -1530,7 +1531,7 @@ local function energy_loss(_, path)
                 local p = plain(line)
                 if p ~= "" then lines[#lines + 1] = (p:gsub("%.%s*$", "")) end
             end
-            return #lines > 0 and table.concat(lines, ". ") or false
+            return #lines > 0 and ("\2" .. table.concat(lines, ". ")) or false
         end
         -- The shared clean-up (text.lua) may already have named the icon:
         -- "9 energy energy" (VM, 2026-10-15). The game's own word for energy,
@@ -1555,14 +1556,14 @@ local function energy_loss(_, path)
         return false
     end)
     local out, rows = {}, {}
-    local reason_at = nil
+    local reason_at, reason_idx, rooms_n = nil, nil, 0
     local i = 1
     while i <= #t do
         local a, label, b = t[i], t[i + 1], t[i + 2]
         -- Not a deck label (its "\1" mark must never be spoken; Fable
         -- re-review, 2026-11-28).
         if a and label and b and a:match("^%-?%d+$") and b:match("^%-?%d+$") and not label:match("^%-?%d+$")
-            and label:sub(1, 1) ~= "\1" then
+            and label:sub(1, 1) ~= "\1" and label:sub(1, 1) ~= "\2" then
             local l = label:sub(1, 1):upper() .. label:sub(2)
             -- "max. activatable " is the first line of "Max. activatable
             -- warp core tier"; the rest is drawn, not text.
@@ -1582,9 +1583,18 @@ local function energy_loss(_, path)
             out[#out + 1] = label .. " " .. (tonumber(digits) or digits)
             if t[i] and not t[i]:match("^%-?%d+$") then
                 out[#out] = out[#out] .. ": " .. t[i]
+                -- One room per entry: commas, or Japanese "、" (Fable
+                -- review, 2026-12-04) and a full-width comma.
+                local seps = select(2, t[i]:gsub(",", "")) + select(2, t[i]:gsub("、", ""))
+                    + select(2, t[i]:gsub("，", ""))
+                rooms_n = rooms_n + seps + 1
                 i = i + 1
             end
         else
+            if t[i]:sub(1, 1) == "\2" then
+                t[i] = t[i]:sub(2)
+                reason_idx = #out + 1
+            end
             if not t[i]:find("State$") then
                 out[#out + 1] = t[i]
                 if not reason_at and t[i]:find("%. %u") then reason_at = #out end
@@ -1596,6 +1606,16 @@ local function energy_loss(_, path)
     -- list of rooms switched off.
     local at = (reason_at or #out) + 1
     for k, r in ipairs(rows) do table.insert(out, at + k - 1, r) end
+    -- How many rooms were switched off, after the reason (and its numbers),
+    -- before the list (Casey, 2026-12-04: the battery's report listed a
+    -- dozen rooms deck by deck with no count).
+    if rooms_n > 0 and reason_idx then
+        local c = reason_idx + 1
+        if reason_at and reason_at <= reason_idx then c = c + #rows end
+        local tr = require("tr")
+        table.insert(out, c, rooms_n == 1 and tr.fill("{n} room switched off", 1)
+            or tr.fill("{n} rooms switched off", rooms_n))
+    end
     for k, s in ipairs(out) do out[k] = s:gsub("%.%s*$", "") end
     return table.concat(out, ". ") .. "."
 end

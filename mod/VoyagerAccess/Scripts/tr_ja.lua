@@ -779,6 +779,8 @@ return {
     ["Research"] = "研究",
     ["Analysis"] = "解析",
     ["{n} cycle left"] = "残り{n}サイクル",
+    ["{n} room switched off"] = "{n}部屋が停止",
+    ["{n} rooms switched off"] = "{n}部屋が停止",
     ["{n} cycles left"] = "残り{n}サイクル",
     ["paused"] = "一時停止中",
     ["Enter opens the tech tree"] = "Enterでテックツリーを開きます",

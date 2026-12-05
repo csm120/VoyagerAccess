@@ -746,6 +746,8 @@ return {
     ["Research"] = "研究",
     ["Analysis"] = "分析",
     ["{n} cycle left"] = "剩余{n}个周期",
+    ["{n} room switched off"] = "{n}个房间已关闭",
+    ["{n} rooms switched off"] = "{n}个房间已关闭",
     ["{n} cycles left"] = "剩余{n}个周期",
     ["paused"] = "已暂停",
     ["Enter opens the tech tree"] = "按回车打开科技树",

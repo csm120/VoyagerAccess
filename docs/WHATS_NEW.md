@@ -2,6 +2,12 @@
 
 ## Friday December 4th 2026
 
+Version 0.4.17
+
+- New: when the battery runs out, the Energy loss report says how many rooms were switched off before it lists them, like "Battery depleted. 29 rooms switched off." Any key skips the list.
+
+## Friday December 4th 2026
+
 Version 0.4.16
 
 - New: a room window now opens on its name and state, then the button you are on, then the room's description, like "Observation Lounge, level 1, damaged." then "Repair, 1 of 3. Not possible: missing resources..." and the description last. Any key skips the description, and R still reads the whole window.

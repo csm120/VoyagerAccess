@@ -116,6 +116,50 @@ class CrewLossRoomsTests(unittest.TestCase):
         said = self.M.text_from(self.parts, "/Engine/Transient.X:WBP_CrewLossInfoWidget_C_1")
         self.assertIn("Deck 12: Sickbay", said)
 
+    # Casey, 2026-12-04 ("y add the count"): the battery's Energy loss report
+    # read every switched-off room, deck by deck, with no word of how many.
+    # The count follows the reason, before the list.
+    def energy_report(self, rows):
+        self.lua.execute('CLASS = "WBP_EnergyLossInfoWidget_C"')
+        self.lua.execute('require("tr").fill = function(t, ...) local a = { ... } local k = 0 '
+                         'return (t:gsub("{[ns]}", function() k = k + 1 return tostring(a[k]) end)) end')
+        self.lua.globals().TEXTS = self.lua.table_from([self.lua.table_from(r) for r in rows])
+        return self.M.text_from(self.parts, "/Engine/Transient.X:WBP_EnergyLossInfoWidget_C_1")
+
+    def test_energy_loss_says_how_many_rooms_first(self):
+        said = self.energy_report([
+            ["HeaderTextBlock", "Energy loss report"], ["EnergyLossReason", "Battery depleted"],
+            ["RoomsLostMsg", "Deactivated Rooms due to Energy loss"],
+            ["DeckLabel", "Deck"], ["DeckNumber", "0"], ["DeckNumber", "4"],
+            ["RoomsLost", "Regeneration Alcoves -5, Observation Lounge -3"],
+            ["DeckLabel", "Deck"], ["DeckNumber", "0"], ["DeckNumber", "3"],
+            ["RoomsLost", "Engineering Office -3"]])
+        self.assertIn("Battery depleted. 3 rooms switched off. Deactivated Rooms", said)
+        self.assertIn("Deck 4: Regeneration Alcoves 5 energy, Observation Lounge 3 energy. Deck 3", said)
+
+    def test_one_room_is_singular(self):
+        said = self.energy_report([
+            ["EnergyLossReason", "Battery depleted"], ["RoomsLostMsg", "Deactivated Rooms due to Energy loss"],
+            ["DeckLabel", "Deck"], ["DeckNumber", "0"], ["DeckNumber", "3"], ["RoomsLost", "Sickbay -7"]])
+        self.assertIn("Battery depleted. 1 room switched off. Deactivated", said)
+
+    def test_japanese_list_separator_counts_each_room(self):
+        # Fable review, 2026-12-04: the game joins the Japanese room list with
+        # "、" (General.locres 8CC31AFA...), so commas alone counted decks.
+        said = self.energy_report([
+            ["EnergyLossReason", "Battery depleted"], ["RoomsLostMsg", "Deactivated Rooms"],
+            ["DeckLabel", "Deck"], ["DeckNumber", "0"], ["DeckNumber", "4"],
+            ["RoomsLost", "再生アルコーブ -5、展望ラウンジ -3"]])
+        self.assertIn("2 rooms switched off", said)
+
+    def test_no_rooms_no_count(self):
+        # Negative twin: Deuterium's report (gray mode) lists no rooms.
+        said = self.energy_report([
+            ["EnergyLossReason", "Deuterium depleted\nEntering gray mode"],
+            ["Prior", "240"], ["Label", "Energy provided"], ["Now", "60"]])
+        self.assertNotIn("switched off", said)
+        self.assertIn("Deuterium depleted. Entering gray mode. Energy provided 60, was 240", said)
+
     # Negative twin: a plain report keeps the plain reading.
     def test_other_report_reads_plainly(self):
         self.lua.execute('CLASS = "WBP_CommonInfoWidget_C"')

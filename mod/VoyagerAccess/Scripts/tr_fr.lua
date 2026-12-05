@@ -746,6 +746,8 @@ return {
     ["Research"] = "Recherche",
     ["Analysis"] = "Analyse",
     ["{n} cycle left"] = "{n} cycle restant",
+    ["{n} room switched off"] = "{n} salle désactivée",
+    ["{n} rooms switched off"] = "{n} salles désactivées",
     ["{n} cycles left"] = "{n} cycles restants",
     ["paused"] = "en pause",
     ["Enter opens the tech tree"] = "Entrée ouvre l'arbre technologique",
