@@ -148,6 +148,36 @@ class MissingTechTests(unittest.TestCase):
         self.assertEqual(rooms.gel_word("1"), "bio-neural gel pack")
         self.assertEqual(rooms.gel_word("+4"), "bio-neural gel packs")
 
+    # Casey's play, 2026-12-04: the Shuttle bay upgrade said "Research
+    # Shuttle bay Level 3, Engineering" with it researched. The game keeps
+    # the Q Trials trees loaded too (/Game/STVoyager/Tech/Sandbox/..., listed
+    # first by FindAllOf), where it is not researched; the campaign's
+    # TT_Engineering said researched (probe in his game).
+    def sandbox_copy_first(self, sandbox_mode):
+        self.lua.execute(f"""
+            local real = TREES[2]
+            local copy = {{ IsValid = function() return true end,
+                GetFullName = function() return "STVTechTree /Game/STVoyager/Tech/Sandbox/TechTree_Science_Sandbox.X" end,
+                Name = real.Name, Techs = real.Techs,
+                IsTechAlreadyResearched = function() return false end }}
+            table.insert(TREES, 1, copy)
+            RESEARCHED["Tech.NavigationalDeflectorLevel2"] = true
+            GI = {{ IsValid = function() return true end, IsSandboxMode = function() return {str(sandbox_mode).lower()} end }}
+            FindFirstOf = function(c) if c == "BP_STVGameInstance_C" then return GI end return nil end
+        """)
+
+    def test_campaign_ignores_the_q_trials_tree(self):
+        self.sandbox_copy_first(False)
+        cfg = self.lua.eval('config("Tech.NavigationalDeflectorLevel2")')
+        self.assertIsNone(self.M.tech_for_config(cfg))
+        self.assertIsNone(self.M.upgrade_tech("Navigational Deflector", 2))
+
+    def test_q_trials_uses_its_own_tree(self):
+        # Negative twin: in Q Trials the Sandbox tree is the one that counts.
+        self.sandbox_copy_first(True)
+        cfg = self.lua.eval('config("Tech.NavigationalDeflectorLevel2")')
+        self.assertEqual(self.M.tech_for_config(cfg), "Navigational Deflector Level 2, Science")
+
     def test_no_match_says_nothing_more(self):
         # Negative twin: a room with no technology of its name gets nil.
         self.assertIsNone(self.M.missing_tech("Waste Disassembler"))

@@ -53,6 +53,18 @@ class ShuttleBuildingTests(unittest.TestCase):
         self.assertEqual(self.text(kind="Class 2 Shuttle", cycles="1", remaining="Remaining ..."),
                          "Building Class 2 Shuttle. 1 cycle left.")
 
+    # Casey's play, 2026-12-04: Enter on "Build shuttle. Costs 40 Duranium,
+    # 2 Dilithium." did nothing; he had too little Duranium. The game shows
+    # that cost red (1.00, 0.08, 0.08; VM with 10 Duranium) and the mod did
+    # not say it. The same red rule as a room's costs.
+    def test_short_cost_says_not_enough(self):
+        red = self.lua.table_from({"R": 1.0, "G": 0.08, "B": 0.08})
+        grey = self.lua.table_from({"R": 0.78, "G": 0.78, "B": 0.78})
+        self.assertEqual(self.M.shuttle_cost("40", "Duranium", red, True), "40 Duranium not enough")
+        self.assertEqual(self.M.shuttle_cost("2", "Dilithium", grey, True), "2 Dilithium")
+        # Negative twin: a refund (Dismantle) never says it.
+        self.assertEqual(self.M.shuttle_cost("40", "Duranium", red, False), "40 Duranium")
+
     def test_building_entry_has_remaining_and_no_buttons(self):
         # VM, 2026-12-01: while it builds, the entry's Build, Status and
         # Remove buttons are all collapsed ("No buttons here" was said).

@@ -793,6 +793,18 @@ function M.new_build(before, after)
     return after[paths[1]]
 end
 
+-- One cost of a shuttle button. A cost the ship cannot pay is red, as a
+-- room's (1, 0.08, 0.08 against 0.78 grey, VM with 10 Duranium,
+-- 2026-12-04): Enter on Build shuttle did nothing and the line never said
+-- why (Casey's play). Only for a cost, not a Dismantle refund.
+function M.shuttle_cost(amount, res, color, is_cost)
+    local short = false
+    if is_cost and color then
+        pcall(function() short = color.R > 0.9 and color.G < 0.3 and color.B < 0.3 end)
+    end
+    return amount .. " " .. res .. (short and " not enough" or "")
+end
+
 function M.shuttle_label(b, path)
     local entry = path:match("^(.+)%.WidgetTree_%d+%.[%w_]+$")
     local w = entry and StaticFindObject(entry)
@@ -814,7 +826,9 @@ function M.shuttle_label(b, path)
                 if ro and ro:IsValid() then res = ro:GetFName():ToString():match("^MI_UI_(%a-)_") or ro:GetFName():ToString():match("^MI_UI_(%a+)") or res end
             end)
             res = (res:gsub("(%l)(%u)", "%1 %2"))
-            if amount:match("%d") then costs[#costs + 1] = amount .. " " .. res end
+            local color = nil
+            pcall(function() color = ccp.ResourceAmount.ColorAndOpacity.SpecifiedColor end)
+            if amount:match("%d") then costs[#costs + 1] = M.shuttle_cost(amount, res, color, name == "BuildButton") end
         end
     end
     local list = table.concat(costs, ", ")
@@ -1489,12 +1503,62 @@ function M.modules_built(win)
     return n > 0
 end
 
+-- The description after the focused button. Opening the damaged
+-- Observation Lounge said its whole description before "Repair, 1 of 3.
+-- Not possible: missing resources." (Casey, 2026-12-04); he chose name,
+-- level and state, then the button, then the description, in every room,
+-- so any key cuts it off. R still reads it in place.
+-- found_description: the opening read saw it (not said with the header).
+-- hold_description: popups.lua said the header; the description waits for
+-- focus.lua's next button line (say_held_description), or 3 s if no
+-- button is said. A key before then drops it (R reads it).
+-- done: the description held in this opening, by window path (once per
+-- opening: a later read whose header changed held it again; R's history
+-- gets it from here). Cleared when the window closes (popups.lua tells
+-- room_closed), which also drops one still held (GPT review, 2026-12-04).
+local found, held, done = {}, nil, {}
+function M.found_description(path, d) found[path] = d end
+function M.description_of(path) return done[path] end
+function M.room_closed(path)
+    found[path], done[path] = nil, nil
+    if held and held.path == path then held = nil end
+end
+function M.hold_description(path)
+    local d = found[path]
+    found[path] = nil
+    if not d or done[path] then return end
+    done[path] = d
+    local k = require("keys")
+    local mine = { path = path, text = d, key = k.key_count, press = k.press_count }
+    held = mine
+    -- 3 s: a room's first button is often found only by focus.lua's 1.5 s
+    -- backstop (the Repair button 1.67 s after opening, Casey's play,
+    -- 2026-12-04), and a 1.5 s wait said the description just before it.
+    ExecuteInGameThreadWithDelay(3000, function()
+        if held == mine then pcall(M.say_held_description) end
+    end)
+    return true
+end
+function M.say_held_description()
+    local h = held
+    if not h then return end
+    held = nil
+    -- The mod's keys and game keys (E, T): either means the player moved on.
+    local k = require("keys")
+    if k.key_count ~= h.key or k.press_count ~= h.press then return end
+    require("speech").say(h.text, false)
+end
+
 -- Read when a room window opens: name, level, state, and the description.
 local page_logged = false   -- first tab page reader error logged
 -- mode "announce" (the window opening): the short inhabitants line; R gets
 -- every name.
 function M.window_text(path, mode)
     local full_crew = mode ~= "announce"
+    -- Every opening read sets or clears it: the window's path is reused, and
+    -- an unspoken reread left one room's description for the next room
+    -- opened off its power tab (Fable review, 2026-12-04).
+    if not full_crew then M.found_description(path, nil) end
     -- Shown inside the window, not up to the screen: a room window opened a
     -- second time is read while it still fades in, and every text counted as
     -- hidden, so it was read as "Room." (demo, VM, 2026-10-21).
@@ -1520,7 +1584,11 @@ function M.window_text(path, mode)
                 -- that crashed (module_list).
                 local mp = path_of(w)
                 local d = mp and texts_under(mp, w).DescriptionText or ""   -- already plain
-                if d ~= "" then out[#out + 1] = d end
+                -- On opening it is said after the focused button (Casey,
+                -- 2026-12-04): popups.lua holds it, focus.lua says it.
+                if d ~= "" then
+                    if full_crew then out[#out + 1] = d else M.found_description(path, d) end
+                end
             end
         end)
     end

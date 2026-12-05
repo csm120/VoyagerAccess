@@ -1,5 +1,14 @@
 # New in Voyager Access
 
+## Friday December 4th 2026
+
+Version 0.4.16
+
+- New: a room window now opens on its name and state, then the button you are on, then the room's description, like "Observation Lounge, level 1, damaged." then "Repair, 1 of 3. Not possible: missing resources..." and the description last. Any key skips the description, and R still reads the whole window.
+- Fixed: there was a pause of a second and a half before a room window's first button was said. It now comes almost at once.
+- Fixed: a refused upgrade could tell you to research a technology you had already researched, like "Research Shuttle bay Level 3" in the campaign. The mod was looking at the Q Trials technology tree, which the game keeps loaded too.
+- Fixed: Build shuttle now says when the ship cannot pay for it, like "Costs 40 Duranium not enough, 2 Dilithium." Before, Enter on it seemed to do nothing.
+
 ## Thursday December 3rd 2026
 
 Version 0.4.15

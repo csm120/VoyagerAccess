@@ -59,6 +59,12 @@ follows them.
    update is offered it restarts the game to install it; otherwise it checks for an update
    now and says what it found (a found update is offered, never installed
    by that same press).
+   V, and N's Ship view and System map, wait while a course is being set
+   ("Setting course, one moment."), say "Close the window first" or "Cannot
+   switch view here" over a window, conversation or cutscene, and say
+   "Already on the System map." or "Already in the ship view." when that
+   view is up. When the game keeps the map during a trip, V says "The view
+   did not change while Voyager travels." and the trip's progress.
 2. Menus and settings: Up, Down, Home, End, Enter, Backspace; Left and Right
    change a setting. Menu items and room buttons say their position, for
    example "Dismantle, 2 of 3". Enter on a choice already in use, such as

@@ -23,6 +23,7 @@ M.last_key_time = 0
 -- Keys read so far, for code that must notice a key arriving while it
 -- works (events.lua's chance sweep).
 M.key_count = 0
+M.press_count = 0   -- game keys the player pressed (not the mod's own)
 M.key_at, M.prev_key_at = -100, -100   -- os.clock() of the last key read, and the one before
 M.input_at = -100                       -- os.clock() of the last batch of any input
 
@@ -110,6 +111,9 @@ local function dispatch()
                 and not logged:find(" Insert down", 1, true) and not logged:find(" Caps Lock down", 1, true)
                 and not (logged:match(" down with ([^%[(]*)") or ""):find("Insert", 1, true)
                 and not (logged:match(" down with ([^%[(]*)") or ""):find("Caps Lock", 1, true))
+            -- Game keys the player pressed (E, T, Tab...), which key_count
+            -- leaves out (rooms.lua's held description; Fable, 2026-12-04).
+            if press then M.press_count = M.press_count + 1 end
             if press and not released then
                 require("speech").release()
                 released = true
@@ -128,7 +132,12 @@ local function dispatch()
             -- (Casey's play, 2026-11-30). Not one of the mod's keys, so it
             -- counts and runs as no mod key does.
             local is_tab = name == "tab"
-            if is_tab then M.tab_at = os.clock() end
+            if is_tab then
+                M.tab_at = os.clock()
+                -- The player moving on, like a game key (rooms.lua's held
+                -- description; Fable re-review, 2026-12-04).
+                M.press_count = M.press_count + 1
+            end
             -- Real keys only: a "cmd:" line counted here stopped the event
             -- chance sweep as if the player had pressed a key (merge with
             -- firefly82's patch, 2026-10-21).

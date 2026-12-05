@@ -318,9 +318,25 @@ end
 -- Each tech tree category's technologies: fn(tree, entry, name) for each,
 -- until fn returns anything but nil (false stops too: the technology was
 -- found and is not one to name; Fable re-review). nil or the value.
+-- The game keeps the Q Trials trees (/Tech/Sandbox/) loaded beside the
+-- campaign's, and FindAllOf listed them first: the Shuttle bay upgrade said
+-- "Research Shuttle bay Level 3" with it researched in the campaign tree
+-- (Casey's play, 2026-12-04; probe in his game). Only the mode's own trees
+-- count (the game instance's IsSandboxMode); if that cannot be asked, all.
+local function sandbox_mode()
+    local ok, sandbox = pcall(function() return FindFirstOf("BP_STVGameInstance_C"):IsSandboxMode() end)
+    if ok and type(sandbox) == "boolean" then return sandbox end
+    return nil
+end
+local function in_mode(full, sandbox)
+    if sandbox == nil then return true end
+    return (full:find("/Tech/Sandbox/", 1, true) ~= nil) == sandbox
+end
+
 local function each_tech(fn)
+    local sandbox = sandbox_mode()   -- once per walk (Fable review)
     for _, t in ipairs(FindAllOf("STVTechTree") or {}) do
-        if t:IsValid() and not t:GetFullName():find("Default__", 1, true) then
+        if t:IsValid() and not t:GetFullName():find("Default__", 1, true) and in_mode(t:GetFullName(), sandbox) then
             local hit = nil
             pcall(function()
                 for i = 1, #t.Techs do

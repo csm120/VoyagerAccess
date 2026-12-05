@@ -2913,6 +2913,10 @@ local function read_window(p, reread)
         else
             if say ~= "" then speech.say_long(say, first_event and true or nil) end
         end
+        -- A room's description waits for its focused button (rooms.lua).
+        if say ~= "" and p:find("WBP_RoomManagementV2_C", 1, true) then
+            pcall(function() require("rooms").hold_description(p) end)
+        end
         -- An offer that opened over the construction ring left focus
         -- on the ring behind it, and its options could not be reached
         -- (2026-10-14): focus its first option the player can take.
@@ -2949,7 +2953,22 @@ local function read_window(p, reread)
                 local cur = require("focus").current_path()
                 if p:find("CombatResultView", 1, true) and cur and cur:find(".AutoResolveWidget.", 1, true) then return end
                 local okl, label = pcall(function() return require("focus").current_label() end)
-                if okl and label and label ~= "" then speech.say(label, false) end
+                if okl and label and label ~= "" then
+                    speech.say(label, false)
+                    if p:find("WBP_RoomManagementV2_C", 1, true) then
+                        pcall(function() require("rooms").say_held_description() end)
+                    end
+                elseif p:find("WBP_RoomManagementV2_C", 1, true) then
+                    -- No focus yet: a room's first button was found only by
+                    -- focus.lua's 1.5 s backstop, a pause before "Repair"
+                    -- (Casey's play, 2026-12-04). Two earlier looks; a look
+                    -- that finds nothing new says nothing.
+                    for _, ms in ipairs({ 300, 800 }) do
+                        ExecuteInGameThreadWithDelay(ms, function()
+                            pcall(function() require("focus").request_check() end)
+                        end)
+                    end
+                end
             end
             -- An event's options: the game's own chances are read
             -- first (events.sweep), then the focused option is said.
@@ -2964,6 +2983,16 @@ local function read_window(p, reread)
         spoken = text
     end
     if not waiting then last_text[p] = text end
+    -- A room whose header was said before its description was in: a later
+    -- read with the same header says nothing, so the description is held
+    -- here (GPT review, 2026-12-04). Once per opening (rooms.lua).
+    if not spoken and announced[p] and p:find("WBP_RoomManagementV2_C", 1, true) then
+        pcall(function()
+            local rooms = require("rooms")
+            -- R's history too: this read returns nothing spoken (Fable).
+            if rooms.hold_description(p) then require("dialogue").remember(rooms.description_of(p)) end
+        end)
+    end
     return spoken
 end
 
@@ -3103,6 +3132,11 @@ local function process(p, kind, trust, retry)
     -- it is read a moment later.
     if kind == "open" and trust and (announced[p] or last_text[p]) then
         announced[p], last_text[p] = nil, nil
+        -- A close merged into this open is never told to the listeners: a
+        -- room's held description ends here too (Fable re-review).
+        if p:find("WBP_RoomManagementV2_C", 1, true) then
+            pcall(function() require("rooms").room_closed(p) end)
+        end
         open[p] = open[p] or cls
         if not reopen_wait[p] then
             reopen_wait[p] = true
@@ -3242,6 +3276,12 @@ local function process(p, kind, trust, retry)
     end
     local texts = {}
     for _, s in ipairs(said) do if s then texts[#texts + 1] = s end end
+    -- A room's description is said after its button, not with the header:
+    -- R's history keeps the whole reading (GPT review, 2026-12-04).
+    if #texts > 0 and p:find("WBP_RoomManagementV2_C", 1, true) then
+        local okd, d = pcall(function() return require("rooms").description_of(p) end)
+        if okd and d then texts[#texts + 1] = d end
+    end
     if #texts > 0 then require("dialogue").remember(table.concat(texts, ". ")) end
     after_change()
     if spoken then tell(read_listeners, p, cls) end
@@ -3507,6 +3547,12 @@ M.parts_under = parts_under
 
 function M.install()
     load_announced()
+    -- A room's held description ends with its window (rooms.lua).
+    M.on_close(function(p, cls)
+        if cls == "WBP_RoomManagementV2_C" or tostring(p):find("WBP_RoomManagementV2_C", 1, true) then
+            require("rooms").room_closed(p)
+        end
+    end)
     -- Every widget the game makes passes here: one name lookup, and for a
     -- class not seen before one check on the next tick.
     local okn, err = pcall(NotifyOnNewObject, "/Script/UMG.UserWidget", function(o)

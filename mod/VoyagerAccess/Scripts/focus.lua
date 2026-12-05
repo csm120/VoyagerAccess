@@ -1041,6 +1041,9 @@ local function say_virtual(by_key)
     end
     print("[VoyagerAccess] window button: " .. label .. "\n")
     speech.say(label, by_key == true)
+    -- A room window read as the mod's own list says its first button here
+    -- (GPT review, 2026-12-04): its description follows.
+    pcall(function() require("rooms").say_held_description() end)
     return true
 end
 
@@ -2595,6 +2598,8 @@ local function poll()
     if label then
         if require("dialogue").is_choice(path) then heard_choice = path end
         speech.say(label, os.clock() > (M.report_until or 0))
+        -- A room window's description, held until its button was said.
+        pcall(function() require("rooms").say_held_description() end)
     end
 end
 
