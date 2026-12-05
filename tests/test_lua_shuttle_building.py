@@ -100,5 +100,49 @@ class ShuttleBuildingTests(unittest.TestCase):
                          "Build shuttle. Costs 40 Duranium, 2 Dilithium. 12 cycles.")
 
 
+
+
+CONFIGS = r"""
+local function fname(s) return { ToString = function() return s end } end
+local function cfg(name, tag)
+    return { IsValid = function() return true end, Name = fname(name), Tag = { TagName = fname(tag) } }
+end
+function FindAllOf(cls)
+    if cls == "STVShuttleConfig" then
+        return { cfg("Delta Flyer", "Ship.Shuttle.DeltaFlyer"), cfg("Class 2 Shuttle", "Ship.Shuttle.Standard") }
+    end
+    return {}
+end
+"""
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class ShuttleKindTests(unittest.TestCase):
+    """Casey's play, 2026-12-05: his level 3 Shuttle bay's Delta Flyer entry
+    was read "Build shuttle, 3 of 3" beside "Build shuttle, 2 of 3" (the
+    Class 2 Shuttle), and he could not find the Delta Flyer. A build entry's
+    Text_ShuttleType is empty; a sighted player tells them apart by the
+    picture. Each build entry has BuildItemTag (probe in his game:
+    Ship.Shuttle.DeltaFlyer), and STVShuttleConfig has Name and Tag."""
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(STUBS)
+        self.lua.execute(CONFIGS)
+        self.M = self.lua.execute("return (require('rooms'))")
+
+    def test_empty_type_named_from_tag(self):
+        self.assertEqual(self.M.shuttle_kind("", "Ship.Shuttle.DeltaFlyer"), "Delta Flyer")
+        self.assertEqual(self.M.shuttle_kind("", "Ship.Shuttle.Standard"), "Class 2 Shuttle")
+
+    def test_shown_type_text_wins(self):
+        self.assertEqual(self.M.shuttle_kind("Class 2 Shuttle", "Ship.Shuttle.DeltaFlyer"), "Class 2 Shuttle")
+
+    def test_unknown_or_no_tag_gives_nil(self):
+        self.assertIsNone(self.M.shuttle_kind("", "None"))
+        self.assertIsNone(self.M.shuttle_kind("#placeholder", "Ship.Shuttle.Other"))
+
+
 if __name__ == "__main__":
     unittest.main()

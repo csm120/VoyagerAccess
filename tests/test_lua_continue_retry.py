@@ -22,7 +22,7 @@ package.preload["focus"] = function() return setmetatable({ current_path = funct
     { __index = function() return function() end end }) end
 package.preload["awaymission"] = function() return setmetatable({ mission_active = function() return false end },
     { __index = function() return function() end end }) end
-package.preload["popups"] = function() return setmetatable({ open_windows = function() return {} end },
+package.preload["popups"] = function() return setmetatable({ open_windows = function() return open_list or {} end },
     { __index = function() return function() end end }) end
 for _, m in ipairs({ "crumb", "screen", "text", "tr", "hints", "help", "story" }) do
     package.preload[m] = function() return setmetatable({}, { __index = function() return function() end end }) end
@@ -145,6 +145,73 @@ class ContinueRetryTests(unittest.TestCase):
         self.lua.execute("frame = frame + 1; tick()")
         self.lua.execute(f"run_retaps({self.ms})")
         self.assertEqual(self.g.injections(), 1)
+
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class ToastNotAWindowTests(unittest.TestCase):
+    """Casey's play, 2026-12-05: Janeway's "Tuvok." came up with a "Tuvok
+    unavailable" toast (WBP_Toast_Notification_2). His first Enter was
+    "not counted for this line (window WBP_Toast_Notification_2)", said
+    nothing, and reset the count that gives the Shift+Enter hint on the
+    third Enter. A toast takes no Enter; a real window still does.
+    GPT review, 2026-12-05: the choice-impact toast's instance is named
+    ConsequencesToast (class WBP_Toast_ChoiceHasImpact_C; not counted twice
+    in the 2026-11-30 log), so toasts are judged by class. A
+    WBP_SingleNotification is a button (BP_OnClicked) and stays a window."""
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(STUBS)
+        self.lua.execute("""
+            classes = {}
+            local old = StaticFindObject
+            StaticFindObject = function(p)
+                local c = p and classes[p]
+                if c then
+                    local name = { ToString = function() return c end }
+                    return { IsValid = function() return true end,
+                             GetClass = function() return { GetFName = function() return name end } end }
+                end
+                return old(p)
+            end
+            said_lines = {}
+            require('speech').say = function(s) said_lines[#said_lines + 1] = s end
+        """)
+        self.lua.execute("local M = require('dialogue'); M.active = function() return win end")
+
+    def not_counted(self, window, cls=None):
+        self.lua.execute("open_list = { %r }" % window)
+        if cls:
+            self.lua.execute("classes[%r] = %r" % (window, cls))
+        self.lua.execute("require('dialogue').continue()")
+        return any("not counted" in str(s) for s in self.lua.globals().printed.values())
+
+    def test_toast_does_not_take_the_enter(self):
+        self.assertFalse(self.not_counted(
+            "/Engine/Transient.GameEngine_1:BP_STVGameInstance_C_1.WBP_Toast_Notification_2"))
+
+    def test_consequences_toast_judged_by_class(self):
+        self.assertFalse(self.not_counted(
+            "/Engine/Transient.GameEngine_1:BP_STVGameInstance_C_1.WBP_HUD_C_1.WidgetTree_1.ConsequencesToast",
+            "WBP_Toast_ChoiceHasImpact_C"))
+
+    def test_single_notification_is_still_a_window(self):
+        self.assertTrue(self.not_counted(
+            "/Engine/Transient.GameEngine_1:BP_STVGameInstance_C_1.WBP_SingleNotification_Default_C_3",
+            "WBP_SingleNotification_Default_C"))
+
+    def test_third_enter_with_a_toast_up_gives_the_hint(self):
+        path = "/Engine/Transient.GameEngine_1:BP_STVGameInstance_C_1.WBP_HUD_C_1.WidgetTree_1.ConsequencesToast"
+        for _ in range(3):
+            self.not_counted(path, "WBP_Toast_ChoiceHasImpact_C")
+        said = list(self.lua.globals().said_lines.values())
+        self.assertTrue(any("Shift+Enter skips to the next choice" in s for s in said), said)
+
+    def test_real_window_still_takes_it(self):
+        self.assertTrue(self.not_counted(
+            "/Engine/Transient.GameEngine_1:BP_STVGameInstance_C_1.WBP_EmergencyFoodActivationInfo_C_5"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,12 @@
 # New in Voyager Access
 
+## Saturday December 5th 2026
+
+Version 0.4.18
+
+- Fixed: a Shuttle bay's Build entries now name the shuttle, like "Build Delta Flyer" and "Build Class 2 Shuttle". Before, both said "Build shuttle", so the Delta Flyer was hard to find.
+- Fixed: in a conversation, Enter on a line with a notice on screen, like "Tuvok unavailable", said nothing. It now counts for the line, so a line that will not move on still tells you, and the third Enter says Shift+Enter skips to the next choice.
+
 ## Friday December 4th 2026
 
 Version 0.4.17

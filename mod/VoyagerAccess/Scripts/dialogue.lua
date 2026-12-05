@@ -1068,6 +1068,18 @@ end
 -- same finished line, say so instead of staying silent (stuck is declared
 -- at the top; a new conversation resets it).
 
+-- Whether an open window's path is a toast (class WBP_Toast_*), by its name
+-- or, when the instance is named otherwise, by its class.
+function M.is_toast(p)
+    if p:find("WBP_Toast_", 1, true) then return true end
+    local cls = ""
+    pcall(function()
+        local o = StaticFindObject(p)
+        if o ~= nil and o:IsValid() then cls = o:GetClass():GetFName():ToString() end
+    end)
+    return cls:find("^WBP_Toast_") ~= nil
+end
+
 function M.continue()
     local w = M.active()
     local text = w and w.DialogueText
@@ -1103,8 +1115,14 @@ function M.continue()
         -- Any window other than an away mission's panel names the reason,
         -- whatever the order (GPT review, 2026-11-30): retry_line keeps the
         -- retry only when that panel is the one window up.
+        -- Toasts take no Enter: a "Tuvok unavailable" toast over Janeway's
+        -- held "Tuvok." made the first Enter silent and reset the count for
+        -- the Shift+Enter hint (Casey's play, 2026-12-05). Judged by class:
+        -- the choice-impact toast's instance is ConsequencesToast (GPT
+        -- review). A WBP_SingleNotification is a button, so it stays a window.
         for _, p in ipairs(require("popups").open_windows()) do
-            if not p:find("WBP_PoiEventWidget_C", 1, true) and not p:find("RoomPrompt", 1, true) then
+            if not p:find("WBP_PoiEventWidget_C", 1, true) and not p:find("RoomPrompt", 1, true)
+                    and not M.is_toast(p) then
                 local this = "window " .. tostring(p:match("([^%.]+)$"))
                 local away = p:find("WBP_AwayMissionDetailView_C", 1, true) ~= nil
                 if not elsewhere or (why and why:find("WBP_AwayMissionDetailView_C", 1, true) and not away) then

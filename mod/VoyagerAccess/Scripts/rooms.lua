@@ -762,13 +762,43 @@ function M.shuttle_builds()
             local remaining = plain(text_of(wp.RemainingTextBlock))
             if M.shuttle_is_building({ remaining = remaining, status_shown = wp.StatusButton ~= nil,
                     build_shown = wp.BuildButton ~= nil, remove_shown = wp.RemoveButton ~= nil }) then
-                local kind = plain(text_of(wp.Text_ShuttleType))
-                if kind == "" or kind:sub(1, 1) == "#" then kind = require("tr").word("shuttle") end
+                local kind = M.shuttle_kind(plain(text_of(wp.Text_ShuttleType)), M.shuttle_build_tag(w))
+                    or require("tr").word("shuttle")
                 out[path_of(w)] = M.shuttle_build_text({ kind = kind, cycles = plain(text_of(wp.RequiredCycles_Text)), remaining = remaining })
             end
         end
     end
     return out
+end
+
+-- A shuttle entry's type: its shown Text_ShuttleType, else the name of the
+-- shuttle config whose Tag is the entry's BuildItemTag, else nil. A build
+-- entry's type text is empty; a sighted player tells the Delta Flyer from
+-- the Class 2 Shuttle by its picture, and both were read "Build shuttle"
+-- (Casey's play, 2026-12-05; probe in his game: BuildItemTag
+-- Ship.Shuttle.DeltaFlyer, STVShuttleConfig Name "Delta Flyer").
+function M.shuttle_kind(text, tag)
+    text = text or ""
+    if text ~= "" and text:sub(1, 1) ~= "#" then return text end
+    if not tag or tag == "" or tag == "None" then return nil end
+    local name = nil
+    for _, c in ipairs(FindAllOf("STVShuttleConfig") or {}) do
+        pcall(function()
+            if not name and c:IsValid() and c.Tag.TagName:ToString() == tag then
+                local n = c.Name:ToString()
+                if n ~= "" then name = n end
+            end
+        end)
+    end
+    return name
+end
+
+-- An entry's BuildItemTag (a native USTVShuttleStatusWidget field, not a
+-- Blueprint one), or "".
+function M.shuttle_build_tag(w)
+    local tag = ""
+    pcall(function() tag = w.BuildItemTag.TagName:ToString() end)
+    return tag
 end
 
 -- The first shuttle being built, or nil.
@@ -811,8 +841,7 @@ function M.shuttle_label(b, path)
     if not (w and w:IsValid()) then return nil end
     local name = path:match("([%w_]+)$")
     local wp = parts_of(w)   -- by name, not Blueprint fields (parts_of)
-    local kind = plain(text_of(wp.Text_ShuttleType))
-    if kind == "" or kind:sub(1, 1) == "#" then kind = "shuttle" end
+    local kind = M.shuttle_kind(plain(text_of(wp.Text_ShuttleType)), M.shuttle_build_tag(w)) or "shuttle"
     local costs = {}
     local prefix = entry .. "."
     for _, c in ipairs(FindAllOf("WBP_ShuttleCost_SingleResource_C") or {}) do
