@@ -167,6 +167,7 @@ return {
     ["Missing technology"] = "技術が足りません",
     ["Research paused: {s}, {n}%"] = "研究一時停止中：{s}、{n}%",
     ["Cutscene. Shift+Enter skips it."] = "カットシーン。Shift+Enterでスキップします。",
+    ["Resolving combat."] = "戦闘を解決中。",
     ["Research, {s}"] = "研究、{s}",
     ["Researching {s}"] = "{s}を研究中",
     ["Researching {s}, {n}%"] = "{s}を研究中、{n}%",

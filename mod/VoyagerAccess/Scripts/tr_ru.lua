@@ -167,6 +167,7 @@ return {
     ["Missing technology"] = "Нет нужной технологии",
     ["Research paused: {s}, {n}%"] = "Исследование приостановлено: {s}, {n}%",
     ["Cutscene. Shift+Enter skips it."] = "Заставка. Shift+Enter пропускает её.",
+    ["Resolving combat."] = "Бой рассчитывается.",
     ["Research, {s}"] = "Исследование, {s}",
     ["Researching {s}"] = "Исследуется {s}",
     ["Researching {s}, {n}%"] = "Исследуется {s}, {n}%",

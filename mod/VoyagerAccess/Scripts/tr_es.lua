@@ -162,6 +162,7 @@ return {
     ["Missing technology"] = "Falta tecnología",
     ["Research paused: {s}, {n}%"] = "Investigación en pausa: {s}, {n}%",
     ["Cutscene. Shift+Enter skips it."] = "Cinemática. Mayús+Intro la omite.",
+    ["Resolving combat."] = "Resolviendo el combate.",
     ["Research, {s}"] = "Investigación, {s}",
     ["Researching {s}"] = "Investigando {s}",
     ["Researching {s}, {n}%"] = "Investigando {s}, {n}%",

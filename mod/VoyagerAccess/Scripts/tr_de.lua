@@ -162,6 +162,7 @@ return {
     ["Missing technology"] = "Technologie fehlt",
     ["Research paused: {s}, {n}%"] = "Forschung pausiert: {s}, {n}%",
     ["Cutscene. Shift+Enter skips it."] = "Zwischensequenz. Umschalt+Eingabe überspringt sie.",
+    ["Resolving combat."] = "Kampf wird berechnet.",
     ["Research, {s}"] = "Forschung, {s}",
     ["Researching {s}"] = "Erforscht wird {s}",
     ["Researching {s}, {n}%"] = "Erforscht wird {s}, {n}%",

@@ -2255,6 +2255,19 @@ end
 local poll_again   -- below: one more look on the next tick
 local auto_hold_since = nil   -- set while a button in an unread Auto Resolve is held
 
+-- A focus change found by a look. prev_at, the move before it, tells
+-- path_before_key whether the previous key already had its own move.
+local claimed_key = 0   -- the newest key path_before_key gave a move to
+local asked_key = 0     -- the newest key that asked path_before_key (an arrow, Home or End)
+local prev_asked = false   -- whether the key before asked_key asked too
+local ar_said = nil     -- Auto Resolve's Proceed "Resolving combat." was said on (auto_resolve_line)
+local function note_move(from, to, by_input)
+    moved = { from = from, at = os.clock(), keys = require("keys").key_count, by_input = by_input,
+        prev_at = moved and moved.at }
+    current = to
+    ar_said = nil
+end
+
 local function poll()
     -- New windows of a kind seen for the first time, not on screen when
     -- they were made (popups.lua).
@@ -2447,8 +2460,7 @@ local function poll()
     -- When focus first reaches a set of dialogue choices (not when it moves
     -- between them): see the Enter guard in activate().
     local was_choice = current ~= nil and require("dialogue").is_choice(current)
-    moved = { from = current, at = os.clock(), keys = require("keys").key_count, by_input = input_look }
-    current = path
+    note_move(current, path, input_look)
     -- The battle setup's Start action follows focus (combat.lua).
     if path and path:find(".HeroLoadout.", 1, true) then pcall(require("combat").setup_sync) end
     if path and not was_choice and require("dialogue").is_choice(path) then heard_choice = nil end
@@ -3012,6 +3024,27 @@ local function wait_room_report(b, event, name, fallback, delay, start)
     end)
 end
 
+-- Enter on Auto Resolve's Proceed: about 3.5 s of silence came before the
+-- result while the game worked out the battle, and Casey could not tell
+-- whether the Enter had worked (Casey's play, 2026-12-04; asked for it
+-- 2026-12-05). The dump spells it ProceedBUtton. Once per press on it
+-- (until focus moves), and not with the result up: focus stays on this
+-- Proceed while the result is read (popups.lua), and a second Enter said it
+-- over the result (GPT and Fable reviews, 2026-12-05).
+function M.auto_resolve_line(path, b)
+    -- Live, it is ProceedButton: Unreal names match without case (VM).
+    if not (path and path:lower():find("%.autoresolvewidget%.widgettree_%d+%.proceedbutton$")) then return nil end
+    if ar_said == path then return nil end
+    local okr, up = pcall(function() return require("combat").result_up() end)
+    if not okr or up then return nil end
+    local ok, on = pcall(function() return b:GetIsEnabled() end)
+    if ok and on then
+        ar_said = path
+        return "Resolving combat."
+    end
+    return nil
+end
+
 local function activate()
     crumb.at("key: enter on " .. tostring(current))
     if require("popups").close_tutorial() then return end
@@ -3247,6 +3280,8 @@ local function activate()
         end)
     end
     print("[VoyagerAccess] enter: clicking " .. tostring(current) .. "\n")
+    local okar, arl = pcall(M.auto_resolve_line, current, b)
+    if okar and arl then speech.say(arl, true) end
     -- Resume in the pause menu: the view is said again, as the game shows
     -- it again. The mod's view never changed under the pause menu, so
     -- Resume was silent (Casey's play, 2026-11-07).
@@ -4159,9 +4194,38 @@ function M.path_before_key()
     -- release look found its move (Fable review, 2026-11-29); Casey's
     -- doubles came 1.2 s and more after the previous key.
     local keys = require("keys")
+    -- Whether the key before this one asked here too (an arrow, Home or
+    -- End), noted once per key.
+    if asked_key ~= keys.key_count then
+        prev_asked = asked_key == keys.key_count - 1
+        asked_key = keys.key_count
+    end
     local by_prev = m and m.by_input and (m.at - (keys.prev_key_at or -100)) < 0.5
-    if m and not by_prev and m.keys == keys.key_count - 1 and os.clock() - m.at < 0.15 then
-        return m.from
+    -- Unless the previous key already had its move: quick Downs on the main
+    -- menu said "LOAD MANUAL SAVE, 3 of 5" twice, the second Down's move
+    -- taken for the first's (Casey's play, 2026-12-05; the pause menu's
+    -- double in 0.4.17 too). Its move is one found after it was read, or
+    -- an earlier one it took here. Not a move up to 0.15 s before it was
+    -- read: on three presses 0.12 s apart that was the key before's, and
+    -- the third Down took the second's move (GPT and Fable reviews).
+    -- A move decided once keeps its key: a key's handler asks more than
+    -- once (Down asks for dialogue.choice_step, then say_if_alone).
+    if m and m.owner then
+        if m.owner == keys.key_count then return m.from end
+        return current
+    end
+    -- Only after an arrow (a key that asked here): Enter can move focus
+    -- twice, and a Down right after it was silent at a list end (Fable
+    -- re-review, 2026-12-05).
+    if by_prev and prev_asked and ((m.prev_at and m.prev_at >= (keys.prev_key_at or -100))
+            or claimed_key == keys.key_count - 1) then
+        by_prev = false
+    end
+    local recent = m and m.keys == keys.key_count - 1 and os.clock() - m.at < 0.15
+    if recent then
+        m.owner = by_prev and keys.key_count - 1 or keys.key_count
+        claimed_key = math.max(claimed_key, m.owner)
+        if not by_prev then return m.from end
     end
     -- One Down in the Science Laboratory said its second option twice: the
     -- move came 1 ms before the key was read (Casey's play, 2026-11-29).

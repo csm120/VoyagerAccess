@@ -162,6 +162,7 @@ return {
     ["Missing technology"] = "缺少科技",
     ["Research paused: {s}, {n}%"] = "研究已暂停：{s}，{n}%",
     ["Cutscene. Shift+Enter skips it."] = "过场动画。按Shift+Enter跳过。",
+    ["Resolving combat."] = "正在结算战斗。",
     ["Research, {s}"] = "研究，{s}",
     ["Researching {s}"] = "正在研究{s}",
     ["Researching {s}, {n}%"] = "正在研究{s}，{n}%",

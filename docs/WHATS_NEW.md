@@ -2,6 +2,13 @@
 
 ## Saturday December 5th 2026
 
+Version 0.4.19
+
+- New: Enter on Proceed in the Auto Resolve window says "Resolving combat." right away. The game takes a few seconds to work out the battle, and before, nothing was said until the result.
+- Fixed: quick Down presses in a menu could say the same item twice, like "LOAD MANUAL SAVE, 3 of 5" in the main menu or an item in the pause menu. Each item is now said once.
+
+## Saturday December 5th 2026
+
 Version 0.4.18
 
 - Fixed: a Shuttle bay's Build entries now name the shuttle, like "Build Delta Flyer" and "Build Class 2 Shuttle". Before, both said "Build shuttle", so the Delta Flyer was hard to find.

@@ -167,6 +167,7 @@ return {
     ["Missing technology"] = "Brak technologii",
     ["Research paused: {s}, {n}%"] = "Badanie wstrzymane: {s}, {n}%",
     ["Cutscene. Shift+Enter skips it."] = "Przerywnik. Shift+Enter go pomija.",
+    ["Resolving combat."] = "Rozstrzyganie walki.",
     ["Research, {s}"] = "Badania, {s}",
     ["Researching {s}"] = "Badanie: {s}",
     ["Researching {s}, {n}%"] = "Badanie: {s}, {n}%",
