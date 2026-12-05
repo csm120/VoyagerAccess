@@ -154,6 +154,9 @@ class CombatConsumerTests(unittest.TestCase):
             IncomingTorpedoWidget = { visible = true, IsValid = function() return true end,
                 TorpedoTargetText = txt('Shields'), TorpedoImpactDurationText = txt('6s') } }""")
         self.lua.execute('function StaticFindObject() return {} end')
+        # Said 600 ms later since 2026-12-05 (the launch event's named line wins).
+        self.lua.execute('function ExecuteInGameThreadWithDelay(ms, fn) fn() end')
+        self.lua.execute("require('combat').active = function() return true end")
         inc(w)
         self.assertEqual(self.said(), ["torpedo incoming, Shields, 6s"])
 

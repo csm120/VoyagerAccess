@@ -136,6 +136,7 @@ return {
     ["{n} out of {n}"] = "{2}中{1}",
     ["surrendered"] = "降伏",
     ["Torpedo incoming"] = "魚雷接近中",
+    ["Torpedo incoming, {s}"] = "魚雷接近中、{s}",
     ["active"] = "使用中",
     ["{s} {s}"] = "{s} {s}",
     ["Torpedo fired, {n} left"] = "魚雷発射、残り{n}発",

@@ -2,6 +2,12 @@
 
 ## Saturday December 5th 2026
 
+Version 0.4.20
+
+- New: in a battle, an enemy torpedo is said with the system it is aimed at, like "Torpedo incoming, Weapons", in the game's own words. Enemy torpedoes are rare, so this one has not been heard in a real battle yet. If it sounds wrong when one comes, please say so on the forum.
+
+## Saturday December 5th 2026
+
 Version 0.4.19
 
 - New: Enter on Proceed in the Auto Resolve window says "Resolving combat." right away. The game takes a few seconds to work out the battle, and before, nothing was said until the result.

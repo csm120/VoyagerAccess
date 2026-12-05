@@ -133,6 +133,7 @@ return {
     ["{n} out of {n}"] = "{2}中的{1}",
     ["surrendered"] = "投降",
     ["Torpedo incoming"] = "鱼雷来袭",
+    ["Torpedo incoming, {s}"] = "鱼雷来袭，{s}",
     ["active"] = "生效中",
     ["{s} {s}"] = "{s}{s}",
     ["Torpedo fired, {n} left"] = "鱼雷已发射，剩余{n}枚",

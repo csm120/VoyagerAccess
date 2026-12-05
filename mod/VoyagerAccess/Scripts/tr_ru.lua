@@ -136,6 +136,7 @@ return {
     ["{n} out of {n}"] = "{n} из {n}",
     ["surrendered"] = "капитуляция",
     ["Torpedo incoming"] = "Приближается торпеда",
+    ["Torpedo incoming, {s}"] = "Приближается торпеда, {s}",
     ["active"] = "активна",
     ["{s} {s}"] = "{s} {s}",
     ["Torpedo fired, {n} left"] = "Торпеда выпущена, осталось: {n}",

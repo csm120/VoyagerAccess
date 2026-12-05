@@ -1023,10 +1023,50 @@ function M.torpedo_details(w)
     return table.concat(out, ", ")
 end
 
+-- The game's own event for a torpedo launch names the subsystem it targets
+-- (STVTorpedoWidget:BeginNewTracking(FText TargetedSubsystemName, bool
+-- bLaunchedByPlayer)); the live panel has no TorpedoTargetText, so the
+-- screen read above found no target (VM, 2026-11-28). Said for an enemy's
+-- torpedo only (Shift's own is "Torpedo fired"). Added unheard on Casey's
+-- word (2026-12-05): no enemy had fired one at him, and the VM's Kazon
+-- never fired. incoming_poll stays the fallback. The same target within
+-- 3 s is said once; a volley at another system is said too (GPT and Fable
+-- reviews, 2026-12-05).
+local torp_said = {}   -- target name -> os.clock() it was said
+local torp_any_at = nil   -- the last torpedo line of either kind
+local function torp_recent(name)
+    local t = torp_said[name]
+    return t ~= nil and os.clock() - t < 3
+end
+function M.torpedo_tracking(name, by_player)
+    if by_player ~= false then return end
+    local oka, up = pcall(M.active)
+    if not (oka and up) then return end
+    name = plain(name or "")
+    if torp_recent(name) then return end
+    local now = os.clock()
+    torp_said[name], torp_any_at = now, now
+    local words = name ~= "" and require("tr").fill("Torpedo incoming, {s}", name) or "Torpedo incoming"
+    print("[VoyagerAccess] combat: " .. words .. " (launch event)\n")
+    speech.say(words, false)
+end
+-- The hook's parameters, read in the callback. Only a flag read as false
+-- is an enemy's: an unreadable one could be Shift's own torpedo.
+function M.torpedo_event(name_p, player_p)
+    local n, p = "", nil
+    pcall(function() n = name_p:get():ToString() end)
+    pcall(function() p = player_p:get() end)
+    if p ~= false then return end
+    ExecuteInGameThread(function() pcall(M.torpedo_tracking, n, false) end)
+end
+
 local function incoming_poll(w)
     local ok, on = pcall(function() return w.incomingTorpedo == true and screen.shown(w.Torp_Incoming) end)
     on = ok and on or false
     if on and not torpedo_coming then
+        -- The screen's words are read now; they are said 600 ms later,
+        -- unless the launch event has named the target meanwhile: the
+        -- named line wins (GPT review, 2026-12-05).
         local words = ""
         local T = StaticFindObject("/Script/UMG.TextBlock")
         pcall(function()
@@ -1042,8 +1082,16 @@ local function incoming_poll(w)
         if words == "" then words = "Torpedo incoming" end
         local more = M.torpedo_details(w)
         if more then words = words .. ", " .. more end
-        print("[VoyagerAccess] combat: " .. words .. "\n")
-        speech.say(words, false)
+        local at = os.clock()
+        ExecuteInGameThreadWithDelay(600, function()
+            if torp_any_at and torp_any_at >= at - 3 then return end
+            -- Not after the battle ended meanwhile (Fable re-review).
+            local oka, up = pcall(M.active)
+            if not (oka and up) then return end
+            torp_any_at = os.clock()
+            print("[VoyagerAccess] combat: " .. words .. "\n")
+            speech.say(words, false)
+        end)
     end
     torpedo_coming = on
 end
@@ -1694,6 +1742,33 @@ local function ensure_pause_hook()
     print("[VoyagerAccess] combat: status hook " .. (ok_s and "installed" or "not installed") .. "\n")
 end
 
+-- A torpedo launched: its target in the game's words (M.torpedo_event).
+-- BeginNewTracking is a Blueprint event run on WBP_Torpedo_C, which never
+-- calls the native parent, so it is hooked on that class, as the pause
+-- event is (GPT and Fable reviews, 2026-12-05). Tried each poll until in.
+local torp_hooked = false
+local torp_tries = 0   -- five at most: a failing one every poll filled the log (Fable re-review)
+local function ensure_torpedo_hook()
+    if torp_hooked or torp_tries >= 5 then return end
+    local oka, up = pcall(M.active)
+    if not (oka and up) then return end
+    local cpath = nil
+    pcall(function()
+        for _, x in ipairs(FindAllOf("WBP_Torpedo_C") or {}) do
+            if x:IsValid() then
+                cpath = x:GetClass():GetFullName():match("^%S+%s+(.+)$")
+                break
+            end
+        end
+    end)
+    if not cpath then return end
+    torp_tries = torp_tries + 1
+    torp_hooked = pcall(RegisterHook, cpath .. ":BeginNewTracking", function(_, name, player)
+        M.torpedo_event(name, player)
+    end)
+    print("[VoyagerAccess] combat: torpedo hook " .. (torp_hooked and "installed" or "not installed") .. " on " .. cpath .. "\n")
+end
+
 local setup_sync_logged = false
 local function poll()
     -- An error here must not skip every battle reader after it.
@@ -1703,6 +1778,7 @@ local function poll()
         print("[VoyagerAccess] combat: setup_sync failed: " .. tostring(err_ss) .. "\n")
     end
     pcall(ensure_pause_hook)
+    pcall(ensure_torpedo_hook)
     -- When the setup was last up: focus.lua does not open Orders on the
     -- Enter that started the battle.
     -- Guarded too: setup_sync calls setup_up, and a throw there escaped

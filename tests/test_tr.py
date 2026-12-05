@@ -89,6 +89,23 @@ end
         tr.culture_changed()
         self.assertEqual(tr.apply("5 of 10"), "5 sur 10")
 
+    def test_torpedo_target_line(self):
+        # combat.torpedo_tracking (2026-12-05) fills its template with the
+        # game's own name, so Japanese gets its own comma (GPT review: built
+        # by concatenation, the plain "Torpedo incoming" matched first and
+        # left an ASCII comma). The real Japanese table, not the stub.
+        lua = lupa.LuaRuntime()
+        lua.execute("package.path = %r .. ';' .. package.path" % str(TR.parent / "?.lua"))
+        lua.execute('''
+function StaticFindObject()
+    return { GetCurrentCulture = function() return { ToString = function() return "ja" end } end }
+end
+''')
+        tr = lua.execute(TR.read_text(encoding="utf-8"))
+        self.assertEqual(tr.fill("Torpedo incoming, {s}", "兵器"), "魚雷接近中、兵器")
+        # Negative twin: the concatenated line keeps the ASCII comma.
+        self.assertNotEqual(tr.apply("Torpedo incoming, 兵器"), "魚雷接近中、兵器")
+
     def test_longest_template_wins(self):
         tr = self.load("de")
         # "decks {n} to {n}" must win over "{n} to {n}".

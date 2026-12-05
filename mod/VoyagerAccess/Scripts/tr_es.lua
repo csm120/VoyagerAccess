@@ -133,6 +133,7 @@ return {
     ["{n} out of {n}"] = "{n} de {n}",
     ["surrendered"] = "rendido",
     ["Torpedo incoming"] = "Torpedo entrante",
+    ["Torpedo incoming, {s}"] = "Torpedo entrante, {s}",
     ["active"] = "activa",
     ["{s} {s}"] = "{s} {s}",
     ["Torpedo fired, {n} left"] = "Torpedo disparado, quedan {n}",
