@@ -2752,6 +2752,21 @@ local function read_window(p, reread)
     -- starboard, so the toasts do too (VM, 2026-10-14).
     if p:find("Toast_Notification", 1, true) then
         raw_text[p] = { text = text, at = os.clock() }
+        -- "An enemy ship has been destroyed, Captain." right after the mod
+        -- named the ship ("Borg Probe destroyed"): one line per kill
+        -- (combat.destroyed_toast; GPT and Fable reviews, 2026-12-08).
+        -- Once per showing: a quiet read is read again (60 ms to 1 s), and
+        -- each look spent a kill's count (Fable re-review). Spaces spelled
+        -- out, not %s (0xA0 under code pages 1251 and 1252).
+        local trimmed = (text:gsub("^[ \t\r\n]+", ""))
+        trimmed = (trimmed:gsub("[ \t\r\n]+$", ""))
+        -- The same showing gets the same answer from combat, shared with
+        -- its banner reader (GPT re-review).
+        local okd, dt = pcall(function() return require("combat").destroyed_toast(trimmed, p) end)
+        if okd and dt then
+            print("[VoyagerAccess] popups: destroyed toast left to the named line: " .. text .. "\n")
+            quiet = true
+        end
         local SIDES = { Right = "starboard", Left = "port", Front = "bow", Back = "aft", Rear = "aft" }
         text = text:gsub(":%s*(%a+)(%.?)$", function(w, dot)
             return SIDES[w] and (": " .. require("tr").word(SIDES[w]) .. dot) or nil

@@ -496,6 +496,90 @@ end
 -- The enemy list beside the target panel (WBP_TGT_ENTRY: TGT_Name, and
 -- selected_border on the targeted one), e.g. the Kazon Carrier with Support
 -- Vessels Alpha and Beta. Tab moves the target through it.
+-- An enemy ship destroyed (Casey's play, 2026-12-08: a Borg Probe went from
+-- "hull 10%" to gone without a word and the target moved on; the game's
+-- "An enemy ship has been destroyed" banner never showed). The game's
+-- enemy list entry runs its Blueprint event setDestroyed and shows a cross;
+-- hooked on WBP_TGT_ENTRY_C (ensure_destroyed_hook). Said once per entry,
+-- with the ship's name from the entry; the ship stays in the list and its
+-- count, named "destroyed", as the cross shows it (Casey, 2026-12-08).
+-- The entry is read in the hook itself and only its path and name are kept
+-- (GPT and Fable reviews: the widget can go with the last kill's result).
+-- Not during Auto Resolve or over the result (M.active() false then).
+M.destroyed_paths = {}   -- entry path -> true; say-once only, cleared when a battle ends
+-- One allowance per named kill, each with its own time (GPT re-review: one
+-- shared time let an old kill's allowance outlive its 5 s), and one answer
+-- per toast showing (toast path -> { text, answer }), shared by popups and
+-- the banner reader and dropped when the toast leaves the screen.
+local destroyed_owed = {}      -- os.clock() of each named kill not yet matched to a toast
+local destroyed_answer = {}
+-- At a battle's end only the answers go: a kill's allowance runs out by
+-- itself after 5 s, and the final kill's toast can be read after the result
+-- view ended the battle (Fable final re-review).
+function M.destroyed_reset()
+    destroyed_answer = {}
+end
+-- popups reads the toast window (…WBP_Toast_Notification_1), the banner
+-- reader its WBP_Toast_Receive_C inside: one key for both, the path up to
+-- the Toast_Notification widget when it is in the path.
+local function toast_key(p)
+    if not p then return "?" end
+    return p:match("^(.-Toast_Notification[_%w]*)") or p
+end
+function M.destroyed_toast_gone(p)
+    destroyed_answer[toast_key(p)] = nil
+end
+function M.destroyed_event(e)
+    if not (e and e:IsValid()) then return end
+    local oka, up = pcall(M.active)
+    if not (oka and up) then return end
+    local p = path_of(e)
+    if not p or M.destroyed_paths[p] then return end
+    local name = ""
+    pcall(function() name = title(plain(text_of(require("rooms").parts_of(e).TGT_Name))) end)
+    if name == "" then return end
+    M.destroyed_paths[p] = true
+    local line = require("tr").fill("{s} destroyed", name)
+    print("[VoyagerAccess] combat: destroyed " .. name .. "\n")
+    destroyed_owed[#destroyed_owed + 1] = os.clock()
+    -- Said after the hook returns, with strings only, as the other hooks do
+    -- (Fable re-review). Two ships of the same name destroyed together are
+    -- two lines: speech drops a queued line the same as the last, or the end
+    -- of the last, within 2 to 3 s (GPT reviews); forget_last lets this one
+    -- through. Built with tr.fill already, so not translated again.
+    ExecuteInGameThread(function()
+        pcall(speech.forget_last, line)
+        speech.say(line, false, true)
+    end)
+end
+-- The game's own "An enemy ship has been destroyed, Captain." after a named
+-- line: left out, one toast per named kill within 5 s (both reviews: two
+-- lines for one kill). The toast stays as the fallback when no line was
+-- said. Compared with the game's text in the game's language (tr table).
+-- p: the toast's path; the same showing gets the same answer on a retried
+-- read. Called when a reader first sees the toast, not after its delay.
+function M.is_destroyed_toast(s)
+    return s == require("tr").word("An enemy ship has been destroyed, Captain.")
+end
+-- again: a cached "no" is looked at once more (the toast seen a tick before
+-- setDestroyed ran; Fable final re-review).
+function M.destroyed_toast(s, p, again)
+    local key = toast_key(p)
+    local a = destroyed_answer[key]
+    if a and a.text == s and not (again and not a.answer) then return a.answer end
+    local answer = false
+    if M.is_destroyed_toast(s) then
+        local now = os.clock()
+        while destroyed_owed[1] and now - destroyed_owed[1] > 5 do table.remove(destroyed_owed, 1) end
+        if destroyed_owed[1] then
+            table.remove(destroyed_owed, 1)
+            answer = true
+        end
+    end
+    destroyed_answer[key] = { text = s, answer = answer }
+    return answer
+end
+
 function M.enemies()
     local names = {}
     for _, e in ipairs(FindAllOf("WBP_TGT_ENTRY_C") or {}) do
@@ -510,8 +594,13 @@ function M.enemies()
                 -- the flag is always "shown" and only its opacity says so
                 -- (1 surrendered, 0 fighting; Jabin's fleet, VM,
                 -- 2026-10-28). tr.word: the game's own "Surrendered".
-                local okf, fo = pcall(function() return e.Flag:GetRenderOpacity() end)
+                local okf, fo = pcall(function() local f = p.Flag or p.FLAG; return f:GetRenderOpacity() end)
                 if okf and type(fo) == "number" and fo > 0.5 then n = n .. ", " .. require("tr").word("surrendered") end
+                -- Crossed out: setDestroyed sets the CROSS overlay's opacity
+                -- to 1 (0 for fled and surrendered; GPT, from the cooked
+                -- Blueprint). Read each time, as the flag, not from the event.
+                local okx, xo = pcall(function() return p.CROSS:GetRenderOpacity() end)
+                if okx and type(xo) == "number" and xo > 0.5 then n = n .. ", " .. require("tr").word("destroyed") end
                 names[#names + 1] = n
             end)
         end
@@ -957,6 +1046,7 @@ local function alert_poll(w)
         local p = t:IsValid() and path_of(t)
         if p and p:find("^/Engine/Transient%.") and not screen.shown(t) then
             toast_said[p] = nil
+            M.destroyed_toast_gone(p)
         elseif p and p:find("^/Engine/Transient%.") then
             local okt, raw = pcall(pop.text_under, p)
             local s = okt and plain(raw or "") or ""
@@ -968,6 +1058,9 @@ local function alert_poll(w)
                 return s == pop.last_read(p) or s == pop.last_raw(p)
             end
             if s ~= "" and s ~= toast_said[p] and not said_by_popups() then
+                -- A named destroyed line's toast: decided now, when it is
+                -- seen, with the answer popups gets for the same showing.
+                local named = M.destroyed_toast(s, p)
                 -- The shield line may come just after its toast (another
                 -- tick's hit): decided a moment later.
                 ExecuteInGameThreadWithDelay(700, function()
@@ -983,7 +1076,14 @@ local function alert_poll(w)
                             print("[VoyagerAccess] combat: banner left to the systems watch: " .. s .. "\n")
                             return
                         end
-                        if os.clock() - shield_said_at < 2.5 then
+                        if not named and M.is_destroyed_toast(s) then named = M.destroyed_toast(s, p, true) end
+                        if named then
+                            print("[VoyagerAccess] combat: banner left out (named destroyed line): " .. s .. "\n")
+                            return
+                        end
+                        -- Not the destroyed toast: with no named line it is
+                        -- the only word of the kill (GPT re-review).
+                        if os.clock() - shield_said_at < 2.5 and not M.is_destroyed_toast(s) then
                             print("[VoyagerAccess] combat: banner left out (shield line): " .. s .. "\n")
                             return
                         end
@@ -1769,6 +1869,48 @@ local function ensure_torpedo_hook()
     print("[VoyagerAccess] combat: torpedo hook " .. (torp_hooked and "installed" or "not installed") .. " on " .. cpath .. "\n")
 end
 
+-- setDestroyed on the enemy list's entries (M.destroyed_event): a Blueprint
+-- event, hooked on its class as the torpedo's is, once per class path. The
+-- bundled UE4SS matches a Blueprint hook by the function's and its outer's
+-- names, so a reloaded class keeps it, and registering again would add a
+-- second callback (GPT re-review, from UE4SS's LuaMod.cpp; this replaced a
+-- re-hook on a new class address). Tried in a battle until in, five failed
+-- tries a session at most.
+local destroyed_hooked = {}   -- class path -> true
+local destroyed_checked = false
+local destroyed_tries = 0
+local function ensure_destroyed_hook()
+    if destroyed_checked or destroyed_tries >= 5 then return end
+    local oka, up = pcall(M.active)
+    if not (oka and up) then return end
+    local cpath = nil
+    pcall(function()
+        for _, x in ipairs(FindAllOf("WBP_TGT_ENTRY_C") or {}) do
+            if x:IsValid() then
+                cpath = x:GetClass():GetFullName():match("^%S+%s+(.+)$")
+                break
+            end
+        end
+    end)
+    if not cpath then return end
+    destroyed_checked = true
+    if destroyed_hooked[cpath] then return end
+    local ok = pcall(RegisterHook, cpath .. ":setDestroyed", function(ctx)
+        -- Read now, on the game thread, while the entry is surely there.
+        local e = nil
+        local okc = pcall(function() e = ctx:get() end)
+        if not (okc and e) then
+            print("[VoyagerAccess] combat: setDestroyed ran, entry not readable\n")
+            return
+        end
+        pcall(M.destroyed_event, e)
+    end)
+    if ok then destroyed_hooked[cpath] = true else destroyed_tries = destroyed_tries + 1 end
+    -- A failed try is tried again in the same battle.
+    if not ok then destroyed_checked = false end
+    print("[VoyagerAccess] combat: destroyed hook " .. (ok and "installed" or "not installed") .. " on " .. cpath .. "\n")
+end
+
 local setup_sync_logged = false
 local function poll()
     -- An error here must not skip every battle reader after it.
@@ -1779,6 +1921,7 @@ local function poll()
     end
     pcall(ensure_pause_hook)
     pcall(ensure_torpedo_hook)
+    pcall(ensure_destroyed_hook)
     -- When the setup was last up: focus.lua does not open Orders on the
     -- Enter that started the battle.
     -- Guarded too: setup_sync calls setup_up, and a throw there escaped
@@ -1790,6 +1933,8 @@ local function poll()
         said_goal = nil said_target = nil start_target = false said_pause = false ability_state = {} said_ammo = nil event_paused = nil
         tutorial_ran, held_since, held_said = false, nil, false
         tracked = {} toast_said = {} torpedo_coming = false resume_since = nil
+        M.destroyed_paths = {} destroyed_checked = false
+        M.destroyed_reset()
         -- The battle's first levels are set as it starts: not spoken.
         energy_quiet_until = os.time() + 3
         if was_active then

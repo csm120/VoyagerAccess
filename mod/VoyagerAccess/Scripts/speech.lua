@@ -98,6 +98,16 @@ function M.said_since(t)
     end
     return false
 end
+-- A line that must be said even right after the same words: two ships of
+-- one name destroyed together (combat.destroyed_event). The repeat checks (the same line, or the end of the last line) are
+-- skipped for the next line only; everything else keeps them. Not keyed on
+-- the text: the clean-up changes some lines ("vaisseau détruit : X" loses
+-- its space; Fable re-review), and "Borg Probe destroyed" is the end of
+-- "Reinforced Borg Probe destroyed" (GPT re-review, 2026-12-08).
+function M.forget_last(_)
+    last_text, last_at = nil, -100
+end
+
 function M.say(text, interrupt, built)
     if type(text) ~= "string" then return end
     -- Recorded in M.recent only once it is written (below): a dropped
@@ -183,6 +193,36 @@ function M.say(text, interrupt, built)
     for _, w in ipairs({ "Волке ", "ウルフ", "沃尔夫" }) do
         text = text:gsub(w .. "359%f[^0-9]", w .. "3 5 9")
     end
+    -- Anomaly 521, the graviton ellipse (Casey's play, 2026-12-08: read as
+    -- a number), and the designations a scan of every language's texts found
+    -- beside it: Medical Transport 136, Sector 001, sector 1385. The numbers
+    -- are literal, as Wolf 359's, so "anomaly for 30 cycles" or "Sector 100
+    -- Deuterium" stay numbers (Fable review, 2026-12-08). Each word as the
+    -- game's languages write it, right before the number or with one word
+    -- between ("Anomalía espacial 521", "Transporte Médico 136"). [0-9] and
+    -- spelled-out bytes, not %d or %a: in the Windows locale %d matches byte
+    -- 0xB2, inside Cyrillic letters.
+    local GAP = "[ \t\194\160]+"
+    local WORD = "[A-Za-z\128-\255]+"
+    local DESIG = {
+        { "[Nn]omal[a-z\195\173]*", "521" }, { "аномали[\208\209][\128-\191]", "521" },
+        { "[Tt]ransport[a-z]*", "136" }, { "транспорт", "136" },
+        { "[Ss]e[ck]t[oe]u?r", "001" }, { "[Ss]e[ck]t[oe]u?r", "1385" },
+        { "сектор", "001" }, { "сектор", "1385" },
+    }
+    for _, d in ipairs(DESIG) do
+        local num = d[2]
+        text = text:gsub("(" .. d[1] .. GAP .. ")" .. num .. "%f[^0-9]", function(w) return w .. spaced(num) end)
+        text = text:gsub("(" .. d[1] .. GAP .. WORD .. GAP .. ")" .. num .. "%f[^0-9]", function(w) return w .. spaced(num) end)
+    end
+    -- Japanese and Chinese put no space before the number (異空間521,
+    -- 医療輸送船136号, 星域001, セクター1385), and Chinese one after it (001星区).
+    for _, d in ipairs({ { "異空間", "521" }, { "异象", "521" }, { "医療輸送船", "136" }, { "医疗运输船", "136" },
+                         { "星域", "001" }, { "セクター", "1385" } }) do
+        local num = d[2]
+        text = text:gsub(d[1] .. num .. "%f[^0-9]", d[1] .. spaced(num))
+    end
+    text = text:gsub("%f[0-9]001星区", "0 0 1星区"):gsub("%f[0-9]1385星区", "1 3 8 5星区")
     text = text:gsub("%f[0-9A-Za-z]([A-Z][A-Z][A-Z]?)%-([0-9]+)%-?([A-Z]?)%f[^0-9A-Za-z]", function(p, d, l)
         return p .. " " .. spaced(d) .. (l ~= "" and (" " .. l) or "")
     end)

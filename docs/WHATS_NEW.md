@@ -1,5 +1,12 @@
 # New in Voyager Access
 
+## Tuesday December 8th 2026
+
+Version 0.4.21
+
+- New: in a battle, an enemy ship that is destroyed is said by name, like "Borg Probe destroyed". Before, a ship could drop out of the fight with no word while the target moved on to the next one. I twice also names a destroyed ship in the enemy list, like "Borg Probe, destroyed".
+- Fixed: a few numbers in the story are names, not amounts, and are now said digit by digit in every language, like "anomaly 5 2 1", "Medical Transport 1 3 6" and "Sector 0 0 1". Before, "anomaly 521" was read as five hundred twenty-one.
+
 ## Saturday December 5th 2026
 
 Version 0.4.20
