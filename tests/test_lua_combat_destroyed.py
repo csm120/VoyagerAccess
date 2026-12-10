@@ -157,6 +157,191 @@ class DestroyedTests(unittest.TestCase):
 
 
 @unittest.skipIf(lupa is None, "lupa not installed")
+class FledSurrenderedTests(unittest.TestCase):
+    """VM, Jabin's fleet, 2026-12-08: the Kazon Carrier fled and I's list
+    said "surrendered"; setFled and setSurrender show the same flag (cooked
+    Blueprint), so only the event says which. Casey, 2026-12-08: say them by
+    name like destroyed, and "Enemy shields destroyed" once per ship."""
+
+    FLED = "An enemy ship has fled combat, Captain."
+    SURR = "An enemy ship has surrendered, Captain."
+    SHIELDS = "Enemy shields destroyed, Captain."
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(STUBS + MORE)
+        self.M = self.lua.execute("return (require('combat'))")
+        self.lua.execute("require('combat').active = function() return true end")
+        self.lua.execute("entries = { entry(1, 'Kazon Carrier', true), entry(2, 'Kazon Support Vessel Alpha', false) }")
+
+    def said(self):
+        return list(self.lua.eval("said").values())
+
+    def event(self, i, kind):
+        self.M.destroyed_event(self.lua.eval(f"entries[{i}]"), kind)
+
+    def test_fled_said_by_name_and_listed(self):
+        self.event(1, "fled")
+        self.lua.execute("flag_opacity = 1")
+        self.assertEqual(self.said(), ["Kazon Carrier fled"])
+        self.assertIn("Kazon Carrier, targeted, fled", self.M.enemies())
+
+    def test_surrendered_said_by_name_and_listed(self):
+        self.event(1, "surrendered")
+        self.lua.execute("flag_opacity = 1")
+        self.assertEqual(self.said(), ["Kazon Carrier surrendered"])
+        self.assertIn("Kazon Carrier, targeted, surrendered", self.M.enemies())
+
+    def test_flag_with_no_event_says_both(self):
+        self.lua.execute("flag_opacity = 1")
+        self.assertIn("Kazon Carrier, targeted, surrendered or fled", self.M.enemies())
+
+    def test_no_flag_no_word(self):
+        # Negative twin: a fighting ship gets neither word.
+        self.event(1, "fled")
+        self.lua.execute("flag_opacity = 0")
+        self.assertNotIn("fled", self.M.enemies())
+
+    def test_surrendered_then_destroyed_both_said(self):
+        # Alpha in the first VM fight: surrendered, then destroyed 7 s later.
+        self.event(2, "surrendered")
+        self.event(2, "destroyed")
+        self.assertEqual(self.said(), ["Kazon Support Vessel Alpha surrendered", "Kazon Support Vessel Alpha destroyed"])
+
+    def test_second_flee_after_shields_on_reused_toast_said(self):
+        # GPT review, 2026-12-09: named flee, shields banner, then an unnamed
+        # flee on the same reused toast kept the first flee's "leave it out".
+        self.lua.execute("require('combat').enemy_view_id = 'E1'")
+        self.event(1, "fled")
+        self.assertTrue(self.M.destroyed_toast(self.FLED, "T1"))
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))
+        self.assertFalse(self.M.destroyed_toast(self.FLED, "T1"))
+
+    def test_same_showing_still_left_out(self):
+        # Negative twin: a retried read of the same showing keeps its answer.
+        self.event(1, "fled")
+        self.assertTrue(self.M.destroyed_toast(self.FLED, "T1"))
+        self.assertTrue(self.M.destroyed_toast(self.FLED, "T1"))
+
+    def test_banner_after_its_named_line_left_out(self):
+        self.event(1, "fled")
+        self.assertTrue(self.M.destroyed_toast(self.FLED, "T1"))
+
+    def test_banner_of_another_kind_still_said(self):
+        # A fled line does not swallow a surrender banner.
+        self.event(1, "fled")
+        self.assertFalse(self.M.destroyed_toast(self.SURR, "T1"))
+
+    def test_unknown_kind_is_silent(self):
+        self.event(1, "exploded")
+        self.assertEqual(self.said(), [])
+
+    def test_shields_banner_once_per_ship(self):
+        self.lua.execute("now = 100 os.clock = function() return now end")
+        self.lua.execute("require('combat').enemy_view_id = 'Carrier_1'")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))
+        self.lua.execute("now = 100.8")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))   # the same showing, other reader
+        self.lua.execute("now = 125")
+        self.assertTrue(self.M.destroyed_toast(self.SHIELDS, "T1"))    # a later showing, same ship
+        self.lua.execute("require('combat').enemy_view_id = 'Alpha_1'")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))   # another ship
+
+    def test_shields_later_showing_not_seen_closing(self):
+        # VM, 2026-12-08: Alpha's banner said at 19:31:55 and again at
+        # 19:32:19; the toast was never seen leaving, so the second showing
+        # got the first one's cached answer.
+        self.lua.execute("now = 100 os.clock = function() return now end")
+        self.lua.execute("require('combat').enemy_view_id = 'Alpha_1'")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "Toast_Notification_1"))
+        self.lua.execute("now = 123.3")
+        self.assertTrue(self.M.destroyed_toast(self.SHIELDS, "Toast_Notification_1"))
+
+    def test_shields_banner_with_no_target_known_is_said(self):
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))
+        self.M.destroyed_toast_gone("T1")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))
+
+    def test_shields_once_starts_again_next_battle(self):
+        self.lua.execute("require('combat').enemy_view_id = 'Carrier_1'")
+        self.M.destroyed_toast(self.SHIELDS, "T1")
+        self.M.destroyed_reset()
+        self.M.destroyed_toast_gone("T1")
+        self.assertFalse(self.M.destroyed_toast(self.SHIELDS, "T1"))
+
+
+HULL = r"""
+local function txt(s)
+    return { IsValid = function() return true end,
+             GetText = function() return { ToString = function() return s end } end }
+end
+function hull_view(name, hull, who)
+    return { IsValid = function() return true end, ShipNameText = txt(name), T_HullIntegrity = txt(hull),
+             MyCombatant = { IsValid = function() return true end,
+                             GetFName = function() return { ToString = function() return who end } end } }
+end
+function find_local(M, name)
+    local seen = {}
+    local function up(fn)
+        if seen[fn] then return nil end
+        seen[fn] = true
+        for i = 1, 255 do
+            local n, v = debug.getupvalue(fn, i)
+            if n == nil then break end
+            if n == name then return v end
+            if type(v) == "function" then local r = up(v) if r then return r end end
+        end
+    end
+    for _, f in pairs(M) do if type(f) == "function" then local r = up(f) if r then return r end end end
+end
+"""
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class HullZeroAfterDestroyedTests(unittest.TestCase):
+    """VM, Jabin's fleet, 2026-12-08: "Kazon Support Vessel Beta destroyed"
+    then "Kazon Support Vessel Beta, hull 0%". The hull line says nothing
+    the destroyed line did not, after it; left out for that ship."""
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(STUBS + MORE + HULL)
+        self.M = self.lua.execute("return (require('combat'))")
+        self.lua.execute("require('combat').active = function() return true end")
+        self.lua.execute("entries = { entry(1, 'Kazon Support Vessel Beta', true) }")
+        self.poll = self.lua.eval("find_local")(self.M, "milestones_poll")
+        self.assertIsNotNone(self.poll)
+
+    def hull(self, name, text, who="Beta_1"):
+        self.poll(self.lua.eval("function(n, h, w) return { EnemyView = hull_view(n, h, w) } end")(name, text, who))
+
+    def said(self):
+        return list(self.lua.eval("said").values())
+
+    def test_hull_zero_after_destroyed_is_left_out(self):
+        self.hull("Kazon Support Vessel Beta", "5 / 18")
+        self.lua.execute("entries[1].parts.CROSS.opacity = 1")
+        self.M.destroyed_event(self.lua.eval("entries[1]"))
+        self.hull("Kazon Support Vessel Beta", "0 / 18")
+        self.assertEqual(self.said(), ["Kazon Support Vessel Beta destroyed"])
+
+    def test_hull_zero_with_no_destroyed_line_is_said(self):
+        # Negative twin: with no destroyed line, hull 0% is the only word.
+        self.hull("Kazon Support Vessel Beta", "5 / 18")
+        self.hull("Kazon Support Vessel Beta", "0 / 18")
+        self.assertEqual(self.said(), ["Kazon Support Vessel Beta, hull 0%"])
+
+    def test_another_ships_hull_zero_is_said(self):
+        self.lua.execute("entries[1].parts.CROSS.opacity = 1")
+        self.M.destroyed_event(self.lua.eval("entries[1]"))
+        self.hull("Kazon Carrier", "30 / 122", "Carrier_1")
+        self.hull("Kazon Carrier", "0 / 122", "Carrier_1")
+        self.assertEqual(self.said(), ["Kazon Support Vessel Beta destroyed", "Kazon Carrier, hull 0%"])
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
 class ForgetLastTests(unittest.TestCase):
     """speech.forget_last lets the same queued line through again; without
     it the same line within 2 s is dropped (the negative twin)."""

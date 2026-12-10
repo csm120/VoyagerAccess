@@ -2723,7 +2723,7 @@ local function main_menu()
 end
 local function profile_buttons(menu)
     local out = {}
-    for _, field in ipairs({ "ProfileButtonParent", "SandboxProfileButtonParent" }) do
+    for _, field in ipairs({ "ProfileButtonParent", "SandboxProfileButtonParent", "YearOfHellProfileButtonParent" }) do
         pcall(function()
             local box = menu[field]
             if not (box and box:IsValid()) then return end
@@ -2763,6 +2763,20 @@ local function point_save_panel_at(menu, b)
         local box = menu.SandboxProfileButtonParent
         sandbox = box and box:IsValid() and path_of(b:GetParent()) == path_of(box)
     end)
+    -- Patch 2.3: the profile button says its own mode (GameMode,
+    -- ESTVGameModeType: Campaign 0, Sandbox 1, YearOfHell 2), and the save
+    -- window takes it in place of bIsSandbox (header dump, 2026-12-09).
+    local mode = nil
+    pcall(function() mode = b.GameMode end)
+    if type(mode) == "number" then
+        w.GameMode = mode
+        local saves = ({ [0] = "CampaignSaves", [1] = "SandboxSaves", [2] = "YearOfHellSaves" })[mode]
+        if saves and panel(saves) then
+            menu:ShowContentPanel(panel(saves))
+        else
+            menu:ShowContentPanel(panel("CampaignSaves") or panel("SectorSave", 2))
+        end
+    else
     -- The one save window serves both; without bIsSandbox it offered NEW
     -- CAMPAIGN for a Q Trial profile (2026-10-14). Demo: no such field.
     pcall(function() w.bIsSandbox = sandbox and true or false end)
@@ -2771,6 +2785,7 @@ local function point_save_panel_at(menu, b)
         menu:ShowContentPanel(panel("SandboxSaves", 2))
     else
         menu:ShowContentPanel(panel("CampaignSaves") or panel("SectorSave", 2))
+    end
     end
     local manager
     for _, m in ipairs(FindAllOf("STVSaveGameManager") or {}) do
@@ -2792,10 +2807,21 @@ local function open_panel_for(b)
         menu:ShowContentPanel(panel("Settings", 1))
         return menu
     end
-    -- Full game only: CAMPAIGN and Q TRIALS open their three profiles; the
-    -- mod's Enter only selected CAMPAIGN and nothing opened (2026-10-14).
-    if (name == "CampaignButton" and panel("CampaignProfiles")) or (name == "SandboxButton" and panel("SandboxProfiles")) then
-        menu:ShowContentPanel(panel(name == "CampaignButton" and "CampaignProfiles" or "SandboxProfiles"))
+    -- Full game only: CAMPAIGN, Q TRIALS and (Patch 2.3) YEAR OF HELL open
+    -- their three profiles; the mod's Enter only selected CAMPAIGN and nothing
+    -- opened (2026-10-14), and YEAR OF HELL the same (VM, 2026-12-09).
+    local profiles = ({ CampaignButton = "CampaignProfiles", SandboxButton = "SandboxProfiles",
+        YearOfHellButton = "YearOfHellProfiles" })[name]
+    -- Without the DLC the game marks YEAR OF HELL unusable
+    -- (UpdateYearOfHellButtonUsability); its own click is left to decide
+    -- then (Fable review, 2026-12-09).
+    if name == "YearOfHellButton" then
+        local okl, locked = pcall(function() return b:GetLocked() end)
+        local oke, enabled = pcall(function() return b:GetIsEnabled() end)
+        if (okl and locked == true) or (oke and enabled == false) then return nil end
+    end
+    if profiles and panel(profiles) then
+        menu:ShowContentPanel(panel(profiles))
         return menu
     end
     if b:GetClass():GetFName():ToString() == "WBP_Button_SaveProfile_C" then

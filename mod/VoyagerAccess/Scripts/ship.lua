@@ -941,8 +941,17 @@ function M.work_group(r)
     if raw == "TurboShaft" or raw == "None" then return nil end
     local w = r.hull.RoomHullWidget
     if not (w and w:IsValid()) then return nil end
-    local kind = nil
-    pcall(function() kind = w.State.State end)
+    local kind, left = nil, nil
+    pcall(function() kind, left = w.State.State, w.State.RemainingCycles end)
+    -- Work done and waiting for Enter on the room (building, upgrading,
+    -- repairing; removing ends without it): first in Shift+J, since a
+    -- sighted player sees "Ready" on the tile (Casey, 2026-12-09: "really
+    -- irritating to find sometimes"). As room_state decides it, with the
+    -- state text really shown.
+    if (kind == 1 or kind == 2 or kind == 3) and left == 0 then
+        local ok, shown = pcall(function() return require("screen").shown(w.StateText, w) end)
+        if ok and shown then return "ready" end
+    end
     if kind == 3 then return "repair" end
     if kind == 4 then return "damaged" end
     for _, n in ipairs({ "Damaged_NoLifeSupport_State", "Damaged_State" }) do
@@ -953,11 +962,12 @@ function M.work_group(r)
 end
 function M.needs_work(r) return M.work_group(r) ~= nil end
 
--- Damaged rooms first, then repairs under way, ruined rooms last, each in
--- ship order (Casey, 2026-11-29; repairs after damage, GPT review).
+-- Finished work waiting for Enter first (Casey, 2026-12-09), then damaged
+-- rooms, then repairs under way, ruined rooms last, each in ship order
+-- (Casey, 2026-11-29; repairs after damage, GPT review).
 function M.work_order(items)
     local out = {}
-    for _, g in ipairs({ "damaged", "repair", "ruined" }) do
+    for _, g in ipairs({ "ready", "damaged", "repair", "ruined" }) do
         for _, it in ipairs(items) do if it.group == g then out[#out + 1] = it end end
     end
     return out
@@ -1206,6 +1216,29 @@ local last_state = {}   -- slot -> "state|life support|paused"
 local state_hooked = false
 local room_closed_at = -100   -- os.clock() when a room window last closed
 
+-- The line for a room whose state changed, or nil. Finished work waiting for
+-- Enter is said in any view, name first and deck after as in J ("Crew
+-- Quarters, repairing, ready, Enter finishes it, Deck 5"): Casey missed
+-- which room was waiting (2026-12-09). Any other change only in the ship
+-- view (in_ship_view), without the deck, as before.
+-- kind: the new ESTVRoomState the game passed to OnSetState, when known. A
+-- kind that is not work (1 Building, 2 Upgrading, 3 Repairing, 5 Removing)
+-- means the work just ended: the tile may still show its old "Ready" text,
+-- and that was said after Enter finished a repair (Casey, 2026-12-09), so a
+-- line still offering "Enter finishes it" is dropped then.
+function M.change_line(r, in_ship_view, kind)
+    local ended = type(kind) == "number" and kind ~= 1 and kind ~= 2 and kind ~= 3 and kind ~= 5
+    if not ended and M.work_group(r) == "ready" then return describe(r, "after", true) end
+    if not in_ship_view then return nil end
+    local text = describe(r, false, true)
+    if ended and text:find("Enter finishes it", 1, true) then return nil end
+    -- A bare name says no change: switching a deck's Life Support on changed
+    -- every room on it, and "Ruined Room" came four times and "Empty building
+    -- space" twice (VM, 2026-10-22).
+    if not text:find(",", 1, true) then return nil end
+    return text
+end
+
 local function on_set_state(slot, key, button)
     pcall(function()
         local list = rooms()
@@ -1247,25 +1280,53 @@ local function on_set_state(slot, key, button)
                 end
             end)
         end
-        if not before or before == key or not M.active() then return end
-        -- A room window's own button says its change, and closing the window
-        -- says the room again: Repair there was "Shield Generator,
-        -- repairing, 3 cycles" and then "Ship view. Deck 2, Shield
-        -- Generator, repairing, 3 cycles" (demo, VM, 2026-10-22).
-        -- The change came 3 ms before the window's close notice, with the
-        -- window already hidden, so the line waits 100 ms for that notice.
-        local okw, win = pcall(function() return require("rooms").window_open() end)
-        if (okw and win) or os.clock() - room_closed_at < 1 then return end
+        if not before or before == key then return end
         for _, r in ipairs(list) do
             if not r.upper and r.hull:BP_GetSlotIndex() == slot then
-                local text = describe(r, false, true)
-                -- A bare name says no change: switching a deck's Life Support
-                -- on changed every room on it, and "Ruined Room" came four
-                -- times and "Empty building space" twice (VM, 2026-10-22).
-                if not text:find(",", 1, true) then return end
+                -- The game's new state, first in the key (nil in the demo):
+                -- work ended means the tile's "Ready" is stale.
+                local kind = tonumber(tostring(key):match("^(%-?%d+)|"))
+                local ended = kind and kind ~= 1 and kind ~= 2 and kind ~= 3 and kind ~= 5
+                local ready = not ended and M.work_group(r) == "ready"
+                -- Said when the work turns done (the key's last part), not
+                -- again on a later Life Support or pause change while the
+                -- room waits for Enter (Fable review, 2026-12-09).
+                if ready and tostring(before):match("([^|]*)$") == "true" then return end
+                -- Finished work is said in every view and over a room
+                -- window: it happens at a cycle's end, not on a key, and
+                -- nothing else says it.
+                if not ready then
+                    -- A room window's own button says its change, and closing
+                    -- the window says the room again: Repair there was "Shield
+                    -- Generator, repairing, 3 cycles" and then "Ship view. Deck
+                    -- 2, Shield Generator, repairing, 3 cycles" (demo, VM,
+                    -- 2026-10-22). The change came 3 ms before the window's
+                    -- close notice, with the window already hidden, so the line
+                    -- waits 100 ms for that notice.
+                    local okw, win = pcall(function() return require("rooms").window_open() end)
+                    if (okw and win) or os.clock() - room_closed_at < 1 then return end
+                end
+                local text = M.change_line(r, ready or M.active(), kind)
+                if not text then return end
                 ExecuteInGameThreadWithDelay(100, function()
-                    if os.clock() - room_closed_at < 1 then return end
-                    print("[VoyagerAccess] ship: changed: " .. text .. "\n")
+                    if not ready and os.clock() - room_closed_at < 1 then return end
+                    -- Enter in the wait finished the work: the line would
+                    -- offer Enter on a room already done (GPT review,
+                    -- 2026-12-09). The room is looked up again, not kept.
+                    if ready and last_state[slot] ~= key then return end
+                    if ready then
+                        local still = false
+                        pcall(function()
+                            for _, r2 in ipairs(rooms()) do
+                                if not r2.upper and r2.hull:BP_GetSlotIndex() == slot then
+                                    still = M.work_group(r2) == "ready"
+                                    break
+                                end
+                            end
+                        end)
+                        if not still then return end
+                    end
+                    print("[VoyagerAccess] ship: changed (" .. tostring(key) .. "): " .. text .. "\n")
                     speech.say(text, false)
                 end)
                 return
@@ -1301,7 +1362,12 @@ local function install_state(path)
             end)
             pcall(function()
                 local s = state:get()
+                -- Work finishing (cycles left 0) is a change of its own: in
+                -- Casey's log the ready line came only because the pause
+                -- flag flipped with it (2026-12-09).
+                local done = (s.State == 1 or s.State == 2 or s.State == 3) and s.RemainingCycles == 0
                 key = tostring(s.State) .. "|" .. tostring(s.bLifeSupportEnabled) .. "|" .. tostring(paused:get())
+                    .. "|" .. tostring(done)
             end)
             if not key then return end
         end

@@ -185,6 +185,57 @@ class NeedsWorkTests(unittest.TestCase):
         # Only the line said for the open item may count it, not the build.
         self.assertLessEqual(g.hint_calls, 1)
 
+    # Casey, 2026-12-09: "I didn't see that you had to press enter to finish
+    # a repair; that's really irritating to find sometimes." Rooms whose work
+    # is done and waits for Enter come first in Shift+J.
+    def test_finished_repair_is_ready(self):
+        self.assertEqual(self.M.work_group(self.room(3, None, 3, "Repairing", 0)), "ready")
+
+    def test_finished_build_is_ready(self):
+        self.assertEqual(self.M.work_group(self.room(3, None, 1, "Building", 0)), "ready")
+
+    def test_repair_with_cycles_left_is_not_ready(self):
+        # Negative twin: the same repair one cycle short stays "repair".
+        self.assertEqual(self.M.work_group(self.room(3, None, 3, "Repairing", 1)), "repair")
+
+    def test_ready_rooms_come_first(self):
+        items = self.lua.eval("""{
+            { text = "Ruined Room, Deck 3", group = "ruined" },
+            { text = "Cargo Bay, Damaged, Deck 5", group = "damaged" },
+            { text = "Crew Quarters, repairing, ready, Deck 5", group = "ready" } }""")
+        out = self.M.work_order(items)
+        self.assertEqual(out[1].text, "Crew Quarters, repairing, ready, Deck 5")
+
+    # The line said when a room changes: a room becoming ready is said in any
+    # view and with its deck; other changes only in the ship view, as before.
+    def test_ready_change_said_with_deck_outside_ship_view(self):
+        r = self.room(3, None, 3, "Repairing", 0)
+        line = self.M.change_line(r, False)
+        self.assertIsNotNone(line)
+        # Name first, deck after, as in J (Casey, 2026-11-07).
+        self.assertTrue(line.startswith("Cargo bay, "), line)
+        self.assertTrue(line.endswith(", Deck 3"), line)
+        self.assertIn("Enter finishes it", line)
+
+    def test_other_change_silent_outside_ship_view(self):
+        # Negative twin: a repair one cycle short says nothing off the ship view.
+        self.assertIsNone(self.M.change_line(self.room(3, None, 3, "Repairing", 1), False))
+        self.assertIsNotNone(self.M.change_line(self.room(3, None, 3, "Repairing", 1), True))
+
+    # Casey, 2026-12-09 16:34:55: Enter on a ready Engineering Office finished
+    # the repair, and 0.16 s later the change line said "Engineering Office,
+    # repairing, ready, Enter finishes it" again from the room's old text.
+    # The hook's own new state (0, work over) wins over that text.
+    def test_no_ready_line_once_the_game_says_the_work_ended(self):
+        r = self.room(3, None, 3, "Repairing", 0)   # tile text not yet updated
+        line = self.M.change_line(r, True, 0)
+        self.assertTrue(line is None or "Enter finishes it" not in line, line)
+
+    def test_ready_line_when_the_game_says_work_is_on(self):
+        # Negative twin: the hook says repairing (3), so ready is said.
+        line = self.M.change_line(self.room(3, None, 3, "Repairing", 0), False, 3)
+        self.assertIn("Enter finishes it", line)
+
     def test_empty_space_and_turbolift_do_not(self):
         self.assertFalse(self.M.needs_work(self.room(0, None)))
         self.assertFalse(self.M.needs_work(self.room(2, None)))

@@ -134,6 +134,85 @@ class BannerSkipsSaidToastTests(unittest.TestCase):
         self.assertEqual(self.said(), ["An enemy ship has fled combat, Captain."])
 
 
+SET_UP = r"""
+function set_up(M, name, value)
+    local seen = {}
+    local function up(fn)
+        if seen[fn] then return false end
+        seen[fn] = true
+        for i = 1, 255 do
+            local n, v = debug.getupvalue(fn, i)
+            if n == nil then break end
+            if n == name then debug.setupvalue(fn, i, value) return true end
+            if type(v) == "function" and up(v) then return true end
+        end
+        return false
+    end
+    for _, f in pairs(M) do
+        if type(f) == "function" and up(f) then return true end
+    end
+    return false
+end
+"""
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class ShieldRuleOnlyForShieldBannerTests(unittest.TestCase):
+    """VM, 2026-12-08 (Jabin's fleet): the Kazon Carrier surrendered 1 s
+    after "Kazon Carrier, shield down: starboard", and the game's "An enemy
+    ship has surrendered, Captain." was left out by the 2.5 s shield rule,
+    which is meant only for "Enemy shields destroyed, Captain." (the shield
+    line already says the ship and side). Nothing said the surrender."""
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(COMBAT_STUBS + FIND_UP + SET_UP + r"""
+            package.loaded["popups"] = nil
+            package.preload["popups"] = function() return {
+                text_under = function() return banner_text end,
+                last_read = function() return nil end,
+                last_raw = function() return nil end } end
+            delayed = {}
+            function ExecuteInGameThreadWithDelay(_, fn) delayed[#delayed + 1] = fn end
+            function run_delayed() local d = delayed delayed = {} for _, fn in ipairs(d) do fn() end end
+            now = 100 os.clock = function() return now end
+            toast = { IsValid = function() return true end,
+                      GetFullName = function() return "WBP_Toast_Receive_C " .. toast_path end }
+            local find = FindAllOf
+            function FindAllOf(cls) if cls == "WBP_Toast_Receive_C" then return { toast } end return find(cls) end
+        """)
+        self.lua.execute(f"toast_path = {TOAST!r}")
+        self.M = self.lua.execute("return (require('combat'))")
+        self.poll = self.lua.eval("find_up")(self.M, "alert_poll")
+        self.assertIsNotNone(self.poll)
+        # A shield line said a second ago.
+        self.assertTrue(self.lua.eval("set_up")(self.M, "shield_said_at", 99))
+
+    def banner(self, text):
+        self.lua.execute(f"banner_text = {text!r}")
+        self.poll(None)
+        self.lua.eval("run_delayed")()
+        return list(self.lua.globals().said.values())
+
+    def test_surrender_after_a_shield_line_is_said(self):
+        self.assertEqual(self.banner("An enemy ship has surrendered, Captain."),
+                         ["An enemy ship has surrendered, Captain."])
+
+    def test_fled_after_a_shield_line_is_said(self):
+        self.assertEqual(self.banner("An enemy ship has fled combat, Captain."),
+                         ["An enemy ship has fled combat, Captain."])
+
+    def test_shields_banner_after_a_shield_line_left_out(self):
+        # Negative twin: the rule still drops the banner it is for.
+        self.assertEqual(self.banner("Enemy shields destroyed, Captain."), [])
+
+    def test_shields_banner_with_no_shield_line_said(self):
+        self.lua.eval("set_up")(self.M, "shield_said_at", -100)
+        self.assertEqual(self.banner("Enemy shields destroyed, Captain."),
+                         ["Enemy shields destroyed, Captain."])
+
+
 @unittest.skipIf(lupa is None, "lupa not installed")
 class OwnSystemToastLeftToTheModTests(unittest.TestCase):
     """Casey, 2026-11-28: one line, not two, and the more informative one.

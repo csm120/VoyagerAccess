@@ -1,5 +1,17 @@
 # New in Voyager Access
 
+## Wednesday December 9th 2026
+
+Version 0.4.22
+
+- New: works with the game's Patch 2.3 and its Year of Hell campaign. Enter on YEAR OF HELL in the main menu opens its profiles, and a profile opens its own saves (Continue Game, Load Autosave, Restart Sector, Delete Profile). Before, Enter only selected it.
+- New: a personal log the game has no recording for, like the Year of Hell logs, is read in full after its title. A log the game reads aloud is still left to the game's narrator.
+- New: the new "Warp Core in Gray Mode" window, which comes up when you have Deuterium again after running out, is read with its three choices: Stay in Gray Mode, Enter Ship and Restore.
+- New: a repair or build that is finished and waiting for Enter is said in any view, like "Holo deck, repairing, ready, Enter finishes it, decks 4 to 6", and Shift+J lists the ready rooms first. Before, a finished repair was easy to miss.
+- New: in a battle, an enemy ship that flees or surrenders is said by name, like "Kazon Carrier surrendered", and I's enemy list says which one.
+- Fixed: "Enemy shields destroyed" is said once per enemy ship, and an enemy's hull 0% is no longer said after it was destroyed.
+- Fixed: Enter on a finished repair no longer says the room's "ready" line a second time.
+
 ## Tuesday December 8th 2026
 
 Version 0.4.21

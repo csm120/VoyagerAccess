@@ -232,6 +232,15 @@ local read_last_try = true
 -- The search parts_under used until 2026-10-21, kept for the development
 -- comparison below: every text in the game whose path is under the window,
 -- in creation order. It took 60 to 120 ms a window (timing log).
+-- A text inside a button whose label the window's button list says: Close,
+-- Enter Ship, and patch 2.3's info windows' AcceptButton ("... choose a
+-- tier yourself. RESTORE", "Year of Hell. ACCEPT. Year of Hell is ...";
+-- VM, 2026-12-09).
+local function button_label(tp, path)
+    if tp:find("%.Close[%w_]*Button[%w_]*%.") or tp:find("%.EnterShip[%w_]*%.") then return true end
+    return (path:find("GreyModeRestoreInfoWidget", 1, true) or path:find("YearOfHellWarningInfoWidget", 1, true))
+        and (tp:find("%.AcceptButton[%w_]*%.") or tp:find("%.AlternativeButton[%w_]*%.")) ~= nil
+end
 local function search_parts(path)
     local prefix = path .. "."
     local parts, seen_obj = {}, {}
@@ -245,7 +254,7 @@ local function search_parts(path)
                     s = ok and plain(s) or ""
                     -- By the button it sits in too: the German tutorial read
                     -- "Tutorial: Erschöpfung. SCHLIESSEN" (VM, 2026-10-16).
-                    local in_close = tp:find("%.Close[%w_]*Button[%w_]*%.") or tp:find("%.EnterShip[%w_]*%.")
+                    local in_close = button_label(tp, path)
                     if s ~= "" and s:sub(1, 1) ~= "#" and not NOISE[s:upper()] and not in_close then
                         parts[#parts + 1] = { name = tp:match("([^%.]+)$"), text = s, path = tp }
                     end
@@ -314,6 +323,7 @@ local function tree_parts(path)
     -- 0.3.70, 2026-10-22). Its buttons' branches are skipped instead, by
     -- class, in any language.
     local BTN = path:find("FewerHeroesConfirmWidget", 1, true) and StaticFindObject("/Script/CommonUI.CommonButtonBase")
+
     screen.walk(root, function(w)
         if BTN and BTN:IsValid() and w:IsA(BTN) then return true end
         if not is_text(w) then return false end
@@ -321,7 +331,7 @@ local function tree_parts(path)
         if tp and tp:sub(1, #prefix) == prefix then
             local ok, s = pcall(function() return w:GetText():ToString() end)
             s = ok and plain(s) or ""
-            local in_close = tp:find("%.Close[%w_]*Button[%w_]*%.") or tp:find("%.EnterShip[%w_]*%.")
+            local in_close = button_label(tp, path)
             if s ~= "" and s:sub(1, 1) ~= "#" and not NOISE[s:upper()] and not in_close then
                 parts[#parts + 1] = { name = tp:match("([^%.]+)$"), text = s, path = tp }
             end
@@ -1105,13 +1115,91 @@ end
 
 M.ordered_texts = ordered_texts
 
+-- Whether a personal log's tab plays a recording. The game starts one with
+-- the log widget's StartVoiceOver (USTVLogEventWidget, a Blueprint event,
+-- hooked when the game makes a log: M.install). Year of Hell's logs have no
+-- recordings (Patch 2.3: 7 logs, no PersonalLogs waves), and Captain
+-- Annorax's log was heard as its title only (VM, 2026-12-09). Casey
+-- (2026-12-09): read a log's text when no recording plays.
+local LOG_VOICE_WAIT = 1.0     -- seconds after the log or tab is shown
+local LOG_VOICE_EARLY = 1.5    -- a recording this long before the read still counts
+local log_shown_at = {}        -- path -> os.clock() when the log or its tab was read first
+local log_voiced_at = {}       -- path -> os.clock() of the last StartVoiceOver with a sound
+local log_voice_hooked = {}    -- class path -> hooked (true/false)
+-- "voiced", "silent", or nil while it cannot be known yet. Without the hook
+-- nothing can tell, and the text stays unsaid as before ("voiced").
+function M.log_voice_state(shown_at, voiced_at, now, hooked)
+    if not hooked then return "voiced" end
+    if voiced_at and voiced_at >= shown_at - LOG_VOICE_EARLY then return "voiced" end
+    if now - shown_at < LOG_VOICE_WAIT then return nil end
+    return "silent"
+end
+-- The log's text without a leading copy of its header: the Annorax log's
+-- text starts with "Captain Annorax, personal log." (VM, 2026-12-09).
+function M.log_body_text(header, body)
+    body = body or ""
+    local h = (header or ""):gsub("%.%s*$", "")
+    if h ~= "" and body:sub(1, #h) == h then
+        body = body:sub(#h + 1):gsub("^[%.%s]+", "")
+    end
+    return body
+end
+local function log_hooked(w)
+    local ok, cp = pcall(function() return path_of(w:GetClass()) end)
+    return ok and log_voice_hooked[cp] == true
+end
+-- cls: the log's class, hooked as the game makes the first log (hook_class):
+-- a hook put in on the next tick missed the first log's recording, which
+-- starts as the log is made (Tuvok's log was read whole, VM, 2026-12-09).
+local function hook_log_voice(cls)
+    if not (cls and cls:IsValid()) then return end
+    local cp = path_of(cls)
+    if log_voice_hooked[cp] ~= nil then return end
+    local fp = cp .. ":StartVoiceOver"
+    local ok = false
+    if StaticFindObject(fp) then
+        ok = pcall(RegisterHook, fp, function(ctx, sound)
+            local p, has = nil, false
+            pcall(function() p = path_of(ctx:get()) end)
+            pcall(function() local o = sound:get(); has = o ~= nil and o:IsValid() end)
+            -- A call with no sound ends an earlier tab's recording (Fable
+            -- review, 2026-12-09).
+            if p then log_voiced_at[p] = has and os.clock() or nil end
+            print("[VoyagerAccess] popups: log voice " .. (has and "started" or "none") .. "\n")
+        end)
+    end
+    log_voice_hooked[cp] = ok
+    print("[VoyagerAccess] popups: log voice event " .. (ok and "hooked" or "not hooked") .. "\n")
+end
+local log_reading
+-- The log's text, said once when it turns out no recording plays for the
+-- tab shown at shown_at (the read that set it already said the header).
+-- The window's whole reading, now with the text, is kept as last_text, so a
+-- later change read does not say it all again (Fable review, 2026-12-09).
+local function say_log_text_later(path, shown_at)
+    ExecuteInGameThreadWithDelay(math.floor(LOG_VOICE_WAIT * 1000) + 100, function()
+        pcall(function()
+            if log_shown_at[path] ~= shown_at then return end
+            local w = StaticFindObject(path)
+            if not (w and w:IsValid() and screen.shown(w)) then return end
+            local whole, body = log_reading(path)
+            if not (body and body ~= "") then return end
+            last_text[path] = whole
+            -- A key pressed in the wait (F1, a tab, Escape) goes first; R
+            -- still reads the text (GPT review, 2026-12-09).
+            if (require("keys").key_at or -100) > shown_at then return end
+            speech.say_long(body, false)
+        end)
+    end)
+end
+
 -- A personal log with a tab per officer (WBP_LogEventWidget_Multitab:
 -- Header, TextBlock; tabs WBP_CommonButton_RoomMgmt_V2 with Previous and
 -- NextTabButton). Only "Close" was read, and the open log kept Set course
 -- from working (Maneuvers, VM, 2026-10-15). Left and Right switch tabs.
-local function log_multitab(_, path)
+log_reading = function(path)
     local w = StaticFindObject(path)
-    if not (w and w:IsValid()) then return "" end
+    if not (w and w:IsValid()) then return "", "" end
     local by = {}
     for _, t in ipairs(ordered_texts(w, function(name, s) return name .. "=" .. s end)) do
         local n, v = t:match("^([%w_]+)=(.*)$")
@@ -1129,10 +1217,28 @@ local function log_multitab(_, path)
     local out = {}
     if by.Header then out[#out + 1] = by.Header end
     if tabs > 1 then out[#out + 1] = (cur and require("tr").fill("{s} tab", cur) or require("tr").word("Tab")) .. ", Left and Right switch logs" end
-    -- The body is not spoken: the game plays the officer reading the log
-    -- (Casey, 2026-10-15, "the personal log has audio").
     for i, s in ipairs(out) do out[i] = s:gsub("%.%s*$", "") end
-    return table.concat(out, ". ") .. "."
+    local said = table.concat(out, ". ") .. "."
+    -- The body is not spoken when the game plays the officer reading the
+    -- log (Casey, 2026-10-15, "the personal log has audio"); it is when no
+    -- recording plays (Casey, 2026-12-09). Not known yet at the first read:
+    -- then it is said once the wait shows no recording started.
+    local now = os.clock()
+    if not log_shown_at[path] then
+        log_shown_at[path] = now
+        say_log_text_later(path, now)
+    end
+    local body = ""
+    if M.log_voice_state(log_shown_at[path], log_voiced_at[path], now, log_hooked(w)) == "silent" then
+        -- By name from the texts read above, not w.TextBlock: a field read
+        -- on a reloaded Blueprint class crashed room windows (0.4.12).
+        body = M.log_body_text(by.Header, by.TextBlock)
+        if body ~= "" then said = said .. " " .. body end
+    end
+    return said, body
+end
+local function log_multitab(_, path)
+    return (log_reading(path))
 end
 
 -- Left and Right on an open multitab log. True when handled.
@@ -1142,8 +1248,20 @@ end
 -- game for its Previous/NextTabButton. The new tab is read when the game
 -- reports it, OnTabSelected (the same class's event), not 300 ms later.
 local log_tab_hooked = {}   -- class path -> hooked (true/false)
+local log_tab_asked_at = {}  -- path -> os.clock() of the last tab request
 local log_tab_wait = nil    -- { path, key }: the log whose tab the player switched, until the next key
 local function say_log(wp)
+    -- A new tab: its own recording, or none, from now.
+    local now = os.clock()
+    -- The earlier tab's recording is not this tab's: a quick Right from a
+    -- recorded tab left a tab with none unread (Fable review, 2026-12-09).
+    -- A start in the last 0.3 s may be this tab's own.
+    -- A start from the request on is this tab's own, however late the
+    -- read (the 300 and 600 ms fallbacks; Fable re-review).
+    local since = log_tab_asked_at[wp] or (now - 0.3)
+    if log_voiced_at[wp] and log_voiced_at[wp] < since then log_voiced_at[wp] = nil end
+    log_shown_at[wp] = now
+    say_log_text_later(wp, now)
     local t = log_multitab(nil, wp)
     last_text[wp] = t
     speech.say_long(t, true)
@@ -1177,6 +1295,7 @@ function M.log_tab(dir)
     local hooked = hook_log_tab(w)
     local mine = { path = wp, key = require("keys").key_count }
     log_tab_wait = hooked and mine or nil
+    log_tab_asked_at[wp] = os.clock()
     local ok = pcall(function()
         if dir < 0 then w:RequestPreviousTab() else w:RequestNextTab() end
     end)
@@ -2764,7 +2883,7 @@ local function read_window(p, reread)
         -- its banner reader (GPT re-review).
         local okd, dt = pcall(function() return require("combat").destroyed_toast(trimmed, p) end)
         if okd and dt then
-            print("[VoyagerAccess] popups: destroyed toast left to the named line: " .. text .. "\n")
+            print("[VoyagerAccess] popups: toast left out (named line, or shields said for this ship): " .. text .. "\n")
             quiet = true
         end
         local SIDES = { Right = "starboard", Left = "port", Front = "bow", Back = "aft", Rear = "aft" }
@@ -3167,6 +3286,8 @@ local function process(p, kind, trust, retry)
     -- it is read a moment later.
     if kind == "open" and trust and (announced[p] or last_text[p]) then
         announced[p], last_text[p] = nil, nil
+        -- A personal log shown again is a new showing (Fable review).
+        log_shown_at[p] = nil
         -- A close merged into this open is never told to the listeners: a
         -- room's held description ends here too (Fable re-review).
         if p:find("WBP_RoomManagementV2_C", 1, true) then
@@ -3574,6 +3695,7 @@ local function hook_class(cls)
         k = k:GetSuperStruct()
     end
     if name == "WBP_BattleResultLCARS_C" then pcall(M.ensure_damage_hook) end
+    if base == "WBP_LogEventWidget_Multitab_C" then pcall(hook_log_voice, cls) end
     print("[VoyagerAccess] popups: " .. name .. " events: " .. (#got > 0 and table.concat(got, ", ") or "none") .. "\n")
     return true
 end
@@ -3582,6 +3704,9 @@ M.parts_under = parts_under
 
 function M.install()
     load_announced()
+    -- A personal log's showing ends with its window (log_voice_state; its
+    -- StartVoiceOver is hooked in hook_class).
+    M.on_close(function(p) log_shown_at[p], log_voiced_at[p] = nil, nil end)
     -- A room's held description ends with its window (rooms.lua).
     M.on_close(function(p, cls)
         if cls == "WBP_RoomManagementV2_C" or tostring(p):find("WBP_RoomManagementV2_C", 1, true) then
