@@ -1357,18 +1357,15 @@ function M.skip()
     -- action and the input subsystem are found again on every tick, never
     -- kept.
     local skip_at = M.skipped_at
-    -- Which cutscene this is, as names (never the objects): the pawn, and
-    -- its sequence when UE4SS can read the weak pointer. A new pawn or
-    -- sequence between two looks is the next cutscene (GPT re-review,
+    -- Which cutscene this is, by the pawn's name (never the object): a new
+    -- pawn between two looks is the next cutscene (GPT re-review,
     -- 2026-12-12: the input context alone stayed on across the change).
+    -- Not the pawn's SequenceActor: a TWeakObjectPtr UE4SS may not read,
+    -- never read in the game, and every skip would read it (a game
+    -- function given a big struct crashed the game the same night).
     local function cutscene_id(p)
         local id = ""
         pcall(function() id = p:GetFullName() end)
-        pcall(function()
-            local s = p.SequenceActor
-            if s and s.Get then s = s:Get() end
-            if s and s:IsValid() then id = id .. "|" .. s:GetFullName() end
-        end)
         return id
     end
     local skipped_id = cutscene_id(pawn)

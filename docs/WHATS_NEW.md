@@ -4,7 +4,7 @@
 
 Version 0.4.23
 
-- New: in a battle's hero choice, each hero says their combat ability with its description, like "Ability: Nanoprobe Torpedo: Fires a special torpedo infused with Borg nanoprobes... 18 second cooldown." Before, only the ability's name was said.
+- New: in a battle's hero setup, each filled combat slot says its hero's combat ability with its description, like "Ability: Warp Core Overcharge: Temporarily gain 1 additional Energy that can be allocated freely. 20 second cooldown." Before, only the ability's name was said. The list of heroes to choose from says each ability's name, as the game shows it there.
 - New: Enter in the tech tree's A to Z list opens that technology and keeps you in A to Z, so Up and Down and closing the panel go back to your place in the A to Z list. A second Enter on the open technology starts its research.
 - Fixed: in the J and Shift+J room lists, the game's pointer now goes to each room as it is said, so holding E repairs or switches the room you heard. Before, E could act on the room the pointer was left on, like switching the Shield Generator off while the list was on another room.
 - Fixed: the game's pointer follows a room while the camera moves to it, so E pressed right after an arrow acts on that room and not on one passing by.

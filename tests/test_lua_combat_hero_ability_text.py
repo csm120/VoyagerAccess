@@ -40,6 +40,7 @@ function plaque(path, field, desc, desc_shown, manager_desc)
         MyHero = { id = "hero" },
         HeroManager = { IsValid = function() return true end,
             GetHeroAbilityDescription = function(self, hero)
+                manager_called = true
                 if manager_desc == nil then error("no such function") end
                 return { ToString = function() return manager_desc end }
             end },
@@ -81,12 +82,13 @@ class CombatHeroAbilityTextTests(unittest.TestCase):
     def read(self, path, field, desc=DESC, shown=None, manager=None):
         return self.text(self.lua.globals().plaque(path, field, desc, shown, manager))
 
-    # The game's list card shows only the ability's name (AbilityText was
-    # "Inspection" in Casey's game, 2026-12-11); the description comes from
-    # the game's own STVHeroManager.GetHeroAbilityDescription(MyHero).
-    def test_battle_list_asks_the_game_for_the_description(self):
+    # VM, 2026-12-12: STVHeroManager.GetHeroAbilityDescription(MyHero), a
+    # 0x260-byte FSTVDialogCharacter passed from Lua, crashed the game the
+    # moment the battle hero list opened. Never called.
+    def test_battle_list_never_calls_the_games_description_function(self):
         out = self.read(LIST, "AbilityText", "Nanoprobe Torpedo", False, MANAGER)
-        self.assertIn("Ability: Nanoprobe Torpedo: " + MANAGER.rstrip("."), out)
+        self.assertFalse(self.lua.globals().manager_called)
+        self.assertIn("Ability: Nanoprobe Torpedo.", out)
 
     def test_battle_list_without_the_function_says_the_name(self):
         out = self.read(LIST, "AbilityText", "Nanoprobe Torpedo", False, None)

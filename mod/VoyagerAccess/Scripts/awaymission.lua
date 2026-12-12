@@ -113,16 +113,11 @@ local function plaque_text(plaque)
             local okd, d = pcall(function() return plain(text_of(okp and parts[field])) end)
             if okd and d ~= "" and not d:find("^Text Block") and desc == "" then desc = d end
         end
-        -- The list's card shows only the name ("Inspection" in Casey's
-        -- game, 2026-12-11; he asked for the description there too, as the
-        -- hero tab and a filled slot give it): the game's own
-        -- STVHeroManager.GetHeroAbilityDescription for the card's hero.
-        if desc == "" or desc == ability then
-            local okm, m = pcall(function()
-                return plain(plaque.HeroManager:GetHeroAbilityDescription(plaque.MyHero):ToString())
-            end)
-            if okm and m and m ~= "" and m ~= ability then desc = m end
-        end
+        -- NEVER STVHeroManager.GetHeroAbilityDescription(plaque.MyHero):
+        -- passing that 0x260-byte FSTVDialogCharacter from Lua crashed the
+        -- game the moment the battle hero list opened (VM, 2026-12-12,
+        -- access violation inside the game's function called by UE4SS).
+        -- The list's card shows only the name, and so says only the name.
         if desc == ability then desc = "" end
     end
     if desc ~= "" then

@@ -117,22 +117,14 @@ class CutsceneSkipHoldTests(unittest.TestCase):
         self.g.tick(3)
         self.assertEqual((self.g.injected, self.g.new_injected), (n, 0))
 
-    def test_new_sequence_on_the_same_pawn_is_not_skipped(self):
-        self.lua.execute("seq = { IsValid = function() return true end, GetFullName = function() return 'Seq_1' end }"
-                         "; pawn.SequenceActor = seq")
-        self.M.skip()
-        self.wait(3)
-        self.lua.execute("pawn.SequenceActor = { IsValid = function() return true end, GetFullName = function() return 'Seq_2' end }")
-        self.wait(10)
-        self.g.tick(5)
-        self.assertEqual(self.g.injected, 0)
-
-    def test_same_sequence_still_held(self):
-        # Negative twin: the sequence read, unchanged: held as before.
-        self.lua.execute("pawn.SequenceActor = { IsValid = function() return true end, GetFullName = function() return 'Seq_1' end }")
+    def test_sequence_actor_never_read(self):
+        # SequenceActor is a TWeakObjectPtr UE4SS may not read; reading it on
+        # every skip risked a crash and was never tried in the game.
+        self.lua.execute("setmetatable(pawn, { __index = function(_, k) if k == 'SequenceActor' then seq_read = true end end })")
         self.M.skip()
         self.wait()
         self.g.tick(3)
+        self.assertFalse(self.g.seq_read)
         self.assertEqual(self.g.injected, 3)
 
     def test_conversation_stops_the_hold(self):
