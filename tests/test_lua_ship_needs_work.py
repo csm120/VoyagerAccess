@@ -11,6 +11,21 @@ import unittest
 from tests.test_lua_repeat_result import SCRIPTS, lupa
 
 STUBS = r"""
+-- ship.lua saves the selected room under %LOCALAPPDATA%\VoyagerAccess: a test
+-- run wrote "1 0.000000" over Casey's own (GPT review, 2026-12-12). Every
+-- ship test gets a folder that does not exist, and writes there are counted.
+local real_getenv = os.getenv
+os.getenv = function(k) if k == "LOCALAPPDATA" then return "Z:\\voyager-test-no-such-dir" end return real_getenv(k) end
+local real_open = io.open
+selected_writes = 0
+io.open = function(p, mode)
+    if tostring(p):find("ship-selected", 1, true) and mode and mode:find("w") then
+        selected_writes = selected_writes + 1
+        assert(tostring(p):find("voyager-test-no-such-dir", 1, true), "ship test writing a real file: " .. tostring(p))
+        return nil
+    end
+    return real_open(p, mode)
+end
 for _, m in ipairs({ "crumb", "keys", "help", "text", "popups", "rooms",
         "construction", "combat", "resources", "view", "system" }) do
     package.preload[m] = function() return setmetatable({}, { __index = function() return function() end end }) end

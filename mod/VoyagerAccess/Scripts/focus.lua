@@ -1594,6 +1594,47 @@ confirm_order = function(b, path, said)
     end)
 end
 
+-- Game Over's buttons do not take the mod's click: Enter on Restart Sector
+-- did nothing twice, all three buttons enabled (Casey's play, 2026-12-11).
+-- The window's own handler (UGXCommonInfoWidget's OnAlternativeClicked)
+-- closed it and loaded the sector at once (probe in his game). So when the
+-- window is still up 0.5 s after the click, with no other key since, its
+-- handler for that button runs. Only Game Over: other info windows (Gray
+-- Mode's ENTER SHIP) take the click. True when a look was set.
+local INFO_HANDLERS = { AcceptButton = "OnAcceptClicked", AlternativeButton = "OnAlternativeClicked", CloseButton = "OnCloseClicked" }
+function M.info_click_fallback(win_path, bpath, key_at)
+    local wp = bpath and bpath:match("^(.-WBP_GameOver_C_%d+)")
+    if not wp then return false end
+    local handler = INFO_HANDLERS[bpath:match("%.([%w_]+)$") or ""]
+    if not handler then return false end
+    -- Tab and the game's own keys and mouse buttons count too: they are
+    -- press_count, not key_count (GPT re-review, 2026-12-12).
+    local press_at = require("keys").press_count
+    ExecuteInGameThreadWithDelay(500, function()
+        pcall(function()
+            if require("keys").key_count ~= key_at or require("keys").press_count ~= press_at then return end
+            local w = StaticFindObject(wp)
+            if not (w and w:IsValid() and require("screen").shown(w)) then return end
+            -- A click the game took can leave the window shown for a while:
+            -- deactivated, or with the load it started on screen (GPT and
+            -- Fable reviews, 2026-12-12). Then nothing is run again.
+            local oka, act = pcall(function() return w:IsActivated() end)
+            if not (oka and act == true) then
+                -- Logged, for a report if Enter on Game Over is dead again
+                -- (Fable re-review, 2026-12-12: never read on a real one).
+                print("[VoyagerAccess] enter: Game Over not activated (" .. tostring(act) .. "), its handler not run\n")
+                return
+            end
+            for _, p in ipairs(require("popups").open_windows()) do
+                if p:find("WBP_Loading_Screen_C", 1, true) then return end
+            end
+            print("[VoyagerAccess] enter: the click was not taken, " .. handler .. " on the window\n")
+            w[handler](w)
+        end)
+    end)
+    return true
+end
+
 function M.virtual_enter()
     local b = virtual and resolve(virtual.buttons[virtual.index])
     if not b then return end
@@ -1633,6 +1674,7 @@ function M.virtual_enter()
     end
     local win_path, clicked_at, key_at = virtual.window, os.clock(), require("keys").key_count
     click(b)
+    pcall(M.info_click_fallback, win_path, bpath, key_at)
     -- The window's button closed it: the view again, as Escape does
     -- (Casey's play, 2026-11-08: CLOSE on "hero unavailable" said nothing
     -- until he pressed V). Only if no view was said since the click and no

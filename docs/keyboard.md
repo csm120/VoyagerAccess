@@ -108,7 +108,8 @@ follows them.
    IMC_ShipManagement), and Page Up, Page Down, Left or Right close it
    and move in the ship view from the room the list is on. Shift+J lists only
    the rooms that need repair (damaged, ruined, or under repair, paused or
-   not), damaged rooms first, then repairs under way, ruined rooms last,
+   not) and any finished repair or build waiting for Enter: those come
+   first, then damaged rooms, then repairs under way, ruined rooms last,
    opening at its top,
    with the same keys; Shift+J or Backspace closes it, and with none
    it says "No rooms need repair". A ruined room opens an action ring (radial menu):
@@ -166,8 +167,8 @@ follows them.
    Each tier names the technologies it opens.
    Past the last category and before the first, Left and Right reach one
    more list: every category's technologies from A to Z, each with its
-   category; Enter there moves to that technology in its category and opens
-   its panel.
+   category; Enter there opens that technology's panel and keeps you in the
+   A to Z list, so Escape and Up and Down go on from the same place.
    Up, Down, Home, End move; Left and Right switch category; Enter opens the
    item's panel, which is read (costs, description, and whether Enter begins
    the research); Escape closes the panel, then the tree. Backspace closes

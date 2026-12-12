@@ -586,7 +586,11 @@ local function point_at(hull)
     pcall(function()
         local slot = hull:BP_GetSlotIndex()
         target_slot = slot
-        if hover_slot == slot then target_slot = nil return end
+        -- Already under the pointer, unless the camera is still on its way
+        -- to another room: Down then Up at once in a room list left the
+        -- camera going to the room below while the list said this one (GPT
+        -- review, 2026-12-12).
+        if hover_slot == slot and not camera_moving then target_slot = nil return end
         camera_moving = true
         -- Cleared by the game's zoom end, or after 1.5 s at the latest: a
         -- move the event never reports (hook not installed, or no move
@@ -600,6 +604,36 @@ local function point_at(hull)
         print("[VoyagerAccess] ship: camera to slot " .. slot .. "\n")
         FindFirstOf("STVConstructionPawn"):ForceCameraOnRoom(slot)
         aim(hull)
+        -- The pointer follows the room while the camera glides (about
+        -- 0.5 s): set only at the start, it sat over the rooms passing by,
+        -- and an E pressed 0.4 s after Enter in the Shift+J list switched
+        -- the Cargo Bay off on the way to Hydroponics (Casey's play,
+        -- 2026-12-11; his choice of fix). Every 50 ms, at most 30 times,
+        -- until the camera has arrived or another room is chosen. A room
+        -- still off screen is left to the next look (aim says "off").
+        local n = 0
+        local function follow()
+            ExecuteInGameThreadWithDelay(50, function()
+                n = n + 1
+                if n > 30 or not camera_moving or camera_token ~= mine or target_slot ~= slot then return end
+                -- Not once the ship view has lost the pointer (a window or
+                -- the map opened): the pointer was moved under a new focus
+                -- (GPT review, 2026-12-12).
+                local oka, act = pcall(M.active)
+                if not (oka and act) then
+                    -- Nor by the camera's arrival or a hover change after
+                    -- (both re-reviews, 2026-12-12).
+                    if target_slot == slot then target_slot = nil end
+                    return
+                end
+                pcall(function()
+                    local h = hull_at(slot)
+                    if h then aim(h) end
+                end)
+                follow()
+            end)
+        end
+        follow()
     end)
 end
 
@@ -613,6 +647,10 @@ end
 local function camera_arrived()
     camera_moving = false
     if not target_slot then return end
+    -- The ship view left during the glide: the pointer is no longer the
+    -- ship's (both re-reviews, 2026-12-12).
+    local oka, act = pcall(M.active)
+    if not (oka and act) then target_slot = nil return end
     local h = hull_at(target_slot)
     if h then
         print("[VoyagerAccess] ship: camera arrived, pointer to slot " .. target_slot .. "\n")
@@ -624,6 +662,8 @@ end
 -- RemoveInfo): the pointer goes after the room again if it is not there.
 local function hover_changed()
     if not target_slot then return end
+    local oka, act = pcall(M.active)
+    if not (oka and act) then target_slot = nil return end
     if hover_slot == target_slot and not camera_moving then
         print("[VoyagerAccess] ship: pointer on slot " .. target_slot .. "\n")
         target_slot = nil
@@ -913,14 +953,26 @@ function M.list_open() return jump ~= nil end
 local function say_jump()
     local it = jump.items[jump.index]
     local text = it.text
+    local found = nil
     pcall(function()
         for _, r in ipairs(rooms()) do
             if r.deck == it.deck and math.abs(r.y - it.y) < 1 then
+                found = r
                 text = describe(r, "after")
                 break
             end
         end
     end)
+    -- The camera and pointer go to the room said, as with the ship view's
+    -- arrows: the game's E acts on the room under its pointer, and E held on
+    -- Aeroshuttle Bay in Shift+J switched the Shield Generator (the room
+    -- before the list) off and on four times (Casey's play, 2026-12-12).
+    -- The ship view's room becomes this one too, so L and leaving agree.
+    if found then
+        point_at(found.hull)
+        selected = { deck = found.deck, y = found.y }
+        save_selected()
+    end
     speech.say(string.format("%s, %d of %d", text, jump.index, #jump.items), true)
 end
 
@@ -1139,6 +1191,47 @@ function M.selected_state()
     return room_state(list[i].hull, raw_name(list[i].hull:GetRoomType()))
 end
 
+-- When the state hook (on_set_state, below) last said each slot's line.
+local state_said = {}   -- slot -> os.clock()
+
+-- Enter on finished work finishes it, and nothing was said: the game's
+-- state change came with the tile still showing "ready", a line the state
+-- hook drops, and the tile read "on" only by the next Enter 3 s later
+-- (Main Engineering and Regeneration Alcoves, Casey's play, 2026-12-11).
+-- Looked at again at 0.5, 1.5 and 3 s until the tile no longer offers
+-- Enter; then its line is said, unless the state hook said that room since
+-- or a room window opened (its reader says it).
+local function say_finished(slot, pressed)
+    local waits, n = { 500, 1000, 1500 }, 0
+    local function look()
+        n = n + 1
+        if not waits[n] then return end
+        ExecuteInGameThreadWithDelay(waits[n], function()
+            pcall(function()
+                if not M.active() then return end
+                if (state_said[slot] or -100) >= pressed then return end
+                local okw, win = pcall(function() return require("rooms").window_open() end)
+                if okw and win then return end
+                for _, r in ipairs(rooms()) do
+                    if not r.upper and r.hull:BP_GetSlotIndex() == slot then
+                        if M.work_group(r) == "ready" then return look() end
+                        local text = describe(r, false, true)
+                        -- The tile's text can still offer Enter after the
+                        -- state moved on: "Cargo Bay, repairing, ready, Enter
+                        -- finishes it" 0.5 s after Enter finished it (Fable
+                        -- review, 2026-12-12, Casey's log). Looked at again.
+                        if text:find("Enter finishes it", 1, true) then return look() end
+                        print("[VoyagerAccess] ship: finished on Enter: " .. text .. "\n")
+                        speech.say(text, false)
+                        return
+                    end
+                end
+            end)
+        end)
+    end
+    look()
+end
+
 -- Enter: what a mouse click on the room does.
 function M.open()
     crumb.at("ship: open")
@@ -1162,8 +1255,10 @@ function M.open()
         speech.say("A turbo lift has nothing to open.", true)
         return
     end
+    local finishing = M.work_group(list[i]) == "ready"
     list[i].hull:OnHoveredRoom()
     list[i].hull:ClickedRoom()
+    if finishing then say_finished(list[i].hull:BP_GetSlotIndex(), os.clock()) end
     -- Work finished while the Construction Report was left with Enter Ship
     -- waits as "repairing done"; clicking the room finishes it, with nothing
     -- opening (Workshop, Q Trial, VM, 2026-10-19). The state hook below says
@@ -1327,6 +1422,7 @@ local function on_set_state(slot, key, button)
                         if not still then return end
                     end
                     print("[VoyagerAccess] ship: changed (" .. tostring(key) .. "): " .. text .. "\n")
+                    state_said[slot] = os.clock()
                     speech.say(text, false)
                 end)
                 return

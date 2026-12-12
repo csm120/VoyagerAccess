@@ -943,15 +943,19 @@ local function on_started()
     if holding and pending then holding.stop("the trip started") end
     course_since = nil
     local name, path = nil, nil
+    local declared = pending and pending.declared
     if pending then name, path = pending.name, pending.path end
-    pcall(function()
+    -- A DeclareTravel trip: the pawn still names the trip before, and
+    -- "Under way", "Halfway" and "Arrived" said Asteroid Field for a trip to
+    -- Class O Planet (Casey's play, 2026-12-11 23:19; Fable review).
+    if not declared then pcall(function()
         local pw = pawn()
         local t = pw and pw.PoiSelectedForTravel
         if t and t:IsValid() then
             local a = t:GetOwner()
             if a and a:IsValid() and path_of(a) ~= path then path, name = path_of(a), name_of(a) end
         end
-    end)
+    end) end
     pending, waiting = nil, nil
     -- A move with no name the mod can find still ends the old trip, or
     -- "Halfway to" and "Arrived at" named the old destination.
@@ -1295,6 +1299,15 @@ local function under_pointer(path)
 end
 M.under_pointer = under_pointer
 
+-- The game's own (shown) pointer is off the point: over nothing, or over
+-- another object (Voyager, when a far point stayed off screen after three
+-- zoom-outs; Casey's play, 2026-12-11: 11.7 s to "under way"). A hold or a
+-- tap there never takes the point. A hidden cursor's answer proves nothing.
+local function off_target(under)
+    if type(under) ~= "string" or under:find("hidden cursor", 1, true) then return false end
+    return under == "nothing" or under:find("^other ") ~= nil
+end
+
 -- The game's Set course input held, as a player holds the mouse button or
 -- the gamepad's A on the point: injected every 20 ms for 0.8 s (the game
 -- wants 0.6 s), then ended by its handle and, as a second guard, by a step
@@ -1396,7 +1409,9 @@ local function declare_travel(name, path)
         end
         if not (j and j:IsValid() and ship and poi) then return false end
         if not j:CanTravel(ship, poi, {}) then return false end
-        pending = { name = name, path = path }
+        -- declared: the pawn's PoiSelectedForTravel is not this trip's (it
+        -- keeps the last trip a hold took), so on_started keeps this name.
+        pending = { name = name, path = path, declared = true }
         print("[VoyagerAccess] course: DeclareTravel " .. name .. "\n")
         j:DeclareTravel(ship, poi)
         return true
@@ -1463,14 +1478,42 @@ set_course = function(name, path, zooms, tok, again)
             -- probes r2 and c2, 24 October).
             ExecuteInGameThreadWithDelay(700, function()
                 if stale() then return end
-                pending = { name = name, path = path }
                 local under = under_pointer(path)
-                pending.under = under
                 print("[VoyagerAccess] course: under the pointer at the hold: " .. under .. "\n")
+                -- A hold over nothing was never taken (Class P Planet,
+                -- 2026-11-29; Borg Probe twice, 2026-12-11), and it cost 2.5
+                -- to 4 s of silence before DeclareTravel. DeclareTravel first
+                -- when CanTravel agrees; otherwise the hold, so a refusal is
+                -- still the game's own. Before pending is set: a failed
+                -- DeclareTravel clears pending.
+                -- Not under a window or conversation that opened meanwhile,
+                -- as the last fallback (GPT and Fable reviews, 2026-12-12).
+                local busy = false
+                pcall(function() busy = busy_now() end)
+                if off_target(under) and not busy and declare_travel(name, path) then return end
+                -- Another object under the game's pointer and no
+                -- DeclareTravel: a hold there could take that object, so the
+                -- point is aimed at once more, then "not set" (GPT review).
+                if off_target(under) and under ~= "nothing" then
+                    print("[VoyagerAccess] course: no hold over " .. under .. "\n")
+                    if not again and not busy and not stale() then return set_course(name, path, 3, tok, true) end
+                    course_since = nil
+                    if not busy then
+                        speech.say("The course for " .. name .. " was not set. Press Enter and choose Set course again.", false)
+                    end
+                    return
+                end
+                pending = { name = name, path = path, under = under }
                 if not hold_set_course() then
                     pending = nil
-                    if declare_travel(name, path) then return end
+                    -- Not under a window either (GPT re-review, 2026-12-12:
+                    -- busy skipped only the first DeclareTravel).
+                    if not busy and declare_travel(name, path) then return end
                     course_since = nil
+                    if busy then
+                        print("[VoyagerAccess] course: no hold and a window up, not declared\n")
+                        return
+                    end
                     speech.say("The course for " .. name .. " was not set. Press Enter and choose Set course again.", false)
                     return
                 end
@@ -1506,7 +1549,7 @@ set_course = function(name, path, zooms, tok, again)
                     -- once (Class P Planet, Casey's play, 2026-11-29).
                     -- A hidden cursor's "nothing" proves nothing (GPT and
                     -- Fable reviews): the real pointer only.
-                    if was_under == "nothing" and now_under == "nothing" then again = true end
+                    if off_target(was_under) and off_target(now_under) then again = true end
                     -- The game said why: its reason, at once, and no second
                     -- hold (the game will refuse it the same way).
                     local okr, why = pcall(M.refusal_for, path, toast_before, seq_before)
@@ -1631,6 +1674,18 @@ local function select_in_game(p, done)
         ExecuteInGameThreadWithDelay(600, function()
             if stale() then return give_up() end
             local under = under_pointer(path)
+            -- Nothing under the game's own pointer: a tap selects nothing
+            -- and no panel comes, so the 2 s wait for one was silence
+            -- (Casey's play, 2026-12-11: twice with Alt+Tab at the key; the
+            -- game's pointer stops following while it is not in front). A
+            -- hidden cursor's "nothing" proves nothing: the real one only.
+            if off_target(under) then
+                print("[VoyagerAccess] system: no selection, under the pointer: " .. under .. "\n")
+                local still = not stale()
+                give_up()
+                if still then done(false) end
+                return
+            end
             local ok = tap("IA_Sector_SelectPoi")
             print("[VoyagerAccess] system: select in game " .. tostring(ok) .. ", under the pointer: " .. under .. "\n")
             if not ok then give_up() return done(false) end

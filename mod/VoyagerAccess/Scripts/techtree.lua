@@ -17,7 +17,8 @@
 -- more list, every category's technologies from A to Z (TheRev on the
 -- forum: finding one technology meant guessing its category; Casey agreed,
 -- 2026-10-20). It is built by showing each tab in turn, so it has only what
--- the tabs show. Enter goes to the item in its own category and opens it.
+-- the tabs show. Enter shows the item's own category and opens it there;
+-- the list stays A to Z (Casey, 2026-12-11).
 
 local speech = require("speech")
 local screen = require("screen")
@@ -562,6 +563,14 @@ end
 -- review, reproduced in the VM, 2026-10-19). Enter on another item opens
 -- that item's view instead.
 local view_for = nil
+-- The technology itself, not only its button: the categories reuse their
+-- grid buttons, so after Holo Lab, then Bussard Collectors, then Holo Lab
+-- again in A to Z, Enter pressed Start on Bussard Collectors (GPT review,
+-- 2026-12-12). Its tab, place in the grid and name.
+local view_key = nil
+local function item_key(it)
+    return tostring(it.tab or (list and list.tab)) .. "|" .. tostring(it.row) .. "|" .. tostring(it.col) .. "|" .. tostring(it.name)
+end
 
 local function press(b)
     b:HandleButtonPressed()
@@ -711,23 +720,82 @@ local function open_az()
     end)
 end
 
--- Enter in the A to Z list: shows the item's category, moves there and
--- opens the item as Enter in that category would.
+-- Clicks a list item's button, which opens its panel (read by poll).
+local function click_item(it)
+    local b = it and it.button and StaticFindObject(it.button)
+    if not (b and b:IsValid()) then return end
+    print("[VoyagerAccess] techtree: clicking " .. it.text .. "\n")
+    view_for = it.button
+    view_key = item_key(it)
+    view_said = nil
+    press(b)
+end
+
+-- The A to Z items of the tab now shown take its button and its state's
+-- words from that tab's grid.
+-- Returns the items matched this time (a set): a cached button belongs to
+-- whatever technology the shared grid shows now.
+local function az_update(az)
+    local fresh = {}
+    local shown = nil
+    for _, t in ipairs(tabs()) do if t.selected then shown = t end end
+    if not shown then return fresh end
+    for _, x in ipairs(build()) do
+        if x.row then
+            for _, it in ipairs(az.items) do
+                if it.tab == shown.path and it.row == x.row and it.col == x.col and it.name == x.name then
+                    it.button = x.button
+                    it.text = x.name .. ", " .. shown.name .. x.text:sub(#x.name + 1)
+                    fresh[it] = true
+                end
+            end
+        end
+    end
+    return fresh
+end
+
+-- Enter in the A to Z list: the game opens a technology's panel only from
+-- its own tab, so that tab is shown and the item opened there, but the list
+-- stays A to Z (Casey's play, 2026-12-11: Enter left him in the item's
+-- category, and Up and Down after the panel moved through that category).
 local function az_enter()
-    local it = list.items[list.index]
+    local az = list
+    local it = az.items[az.index]
     if not it then return end
     building = true
+    -- A panel the tab change hides is not said closed (its "list again"
+    -- line would come before the new panel).
+    local other_tab = true
+    for _, t in ipairs(tabs()) do if t.path == it.tab and t.selected then other_tab = false end end
+    if other_tab and view_said then
+        tab_switching = true
+        tab_switch_until = os.clock() + 2
+    end
     local shown = show_tab(it.tab, function()
         building = false
+        if not selected_view() then
+            if view_said then panel_closed_at = os.clock() end
+            view_said = nil
+        end
+        tab_switching = false
         pcall(function()
-            if not refresh(false) then return end
-            for i, x in ipairs(list.items) do
-                if x.row == it.row and x.col == it.col and x.name == it.name then list.index = i end
+            if list ~= az then return end   -- the tree closed meanwhile
+            local fresh = az_update(az)
+            -- Moved on while the tab changed: the item left is not opened
+            -- under the one now said (GPT review, 2026-12-12).
+            if az.items[az.index] ~= it then return end
+            -- The tab change ignored: the item's cached button is another
+            -- technology's in the tab still shown, and a second Enter would
+            -- start that research (GPT re-review, 2026-12-12).
+            if not fresh[it] then
+                print("[VoyagerAccess] techtree: " .. it.name .. " not found after the tab change\n")
+                speech.say("Not opened. Press Enter again.", true)
+                return
             end
-            M.enter()
+            click_item(it)
         end)
     end)
-    if not shown then building = false end
+    if not shown then building = false; tab_switching = false end
 end
 
 -- Backspace in the tree said "Nothing to go back to" while the keys list
@@ -803,10 +871,9 @@ end
 
 function M.enter()
     if building then return end
-    if list.az then return az_enter() end
     local view, start, abort = selected_view()
     local it = list.items[list.index]
-    if view and it and it.button == view_for then
+    if view and it and it.button and it.button == view_for and item_key(it) == view_key then
         if not (start or abort) then
             speech.say(view_text(view, nil), true)
             return
@@ -818,12 +885,8 @@ function M.enter()
         -- (research_changed, M.install), not a 600 ms wait.
         return
     end
-    local b = it and StaticFindObject(it.button)
-    if not (b and b:IsValid()) then return end
-    print("[VoyagerAccess] techtree: clicking " .. it.text .. "\n")
-    view_for = it.button
-    view_said = nil
-    press(b)
+    if list.az then return az_enter() end
+    click_item(it)
     -- If this began a research, the game's research event reads the
     -- technology again (research_changed); the details view, if it opened,
     -- is read by poll.
@@ -840,7 +903,12 @@ local function research_changed()
     print("[VoyagerAccess] techtree: research event from the game\n")
     ExecuteInGameThread(function()
         pcall(function()
-            if list and refresh(true) and not selected_view() then say(false) end
+            -- The A to Z list is brought up to date where it is, not
+            -- replaced by the tab the research was begun from.
+            if list and list.az then
+                az_update(list)
+                if not selected_view() then say(false) end
+            elseif list and refresh(true) and not selected_view() then say(false) end
         end)
     end)
 end
@@ -954,9 +1022,17 @@ local function poll()
         end
     elseif not now and list then
         list = nil
+        print("[VoyagerAccess] techtree: closed\n")
         -- Closing the tree said nothing; the ship view or map behind it is
         -- said again (VM, 2026-10-21).
         pcall(function() require("help").view_again() end)
+        -- The tree "closed" for one look and stayed open, and every key was
+        -- dead until it was closed (Casey's play, 2026-12-11 15:52; 2 in
+        -- about 13 opens in the VM): nothing built the list again, since
+        -- BP_OnActivated does not come again. One more look 0.4 s on.
+        ExecuteInGameThreadWithDelay(400, function()
+            if M.request_look then M.request_look() end
+        end)
     end
     if list then
         local view, start, abort = selected_view()
@@ -1040,7 +1116,38 @@ function M.install()
         local p = w:IsValid() and w:GetFullName():match("^%S+%s+(.+)$")
         if p and p:find("^/Engine/Transient%.") then pcall(hook_view, p) break end
     end
-    require("keys").on_any(function() if list then request_look() end end)
+    -- Also with no list while the game says the tree is open: a list
+    -- cleared by a passing "closed" is built again on the next key.
+    require("keys").on_any(function()
+        if list then return request_look() end
+        local ok, now = pcall(open_now)
+        if ok and now then request_look() end
+    end)
+    -- Before the key is routed, too: the key that found the list gone
+    -- otherwise went to the room, map or button behind the tree (GPT
+    -- review, 2026-12-12). Built now, on the game thread, so the tree's
+    -- own key handling takes this key.
+    -- Still no list with the tree open (its grid empty for a moment): the
+    -- tree's own keys are answered here, not passed behind it (GPT
+    -- re-review, 2026-12-12). Backspace still closes the tree.
+    local TREE_KEYS = { up = true, down = true, left = true, right = true, home = true,
+        ["end"] = true, enter = true, backspace = true }
+    if require("keys").on_before then
+        require("keys").on_before(function(name)
+            if list or building then return end
+            local ok, now = pcall(open_now)
+            if ok and now then
+                print("[VoyagerAccess] techtree: list built again before a key\n")
+                poll()
+                if list or not TREE_KEYS[name] then return end
+                local still, up = pcall(open_now)
+                if not (still and up) then return end
+                print("[VoyagerAccess] techtree: no list yet, " .. tostring(name) .. " kept from the view behind\n")
+                if name == "backspace" then M.back() else speech.say("The tech tree list is not ready yet.", true) end
+                return true
+            end
+        end)
+    end
     for _, cls in ipairs({ "STVResearchStartedPayload", "STVResearchCancelledPayload" }) do
         local ok, err = pcall(NotifyOnNewObject, "/Script/STVoyager." .. cls, function() research_changed() end)
         print("[VoyagerAccess] techtree: " .. cls .. " " .. (ok and "watched" or ("not watched: " .. tostring(err))) .. "\n")

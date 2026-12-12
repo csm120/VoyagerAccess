@@ -1133,6 +1133,28 @@ function M.continue()
         end
     end)
     if elsewhere then print("[VoyagerAccess] dialogue: Enter not counted for this line (" .. tostring(why) .. ")\n") end
+    -- An away mission's result with the window's line flag stuck off: the
+    -- game ignores continue until bLineFinished is on, and "Mission
+    -- complete" took eight Enters (Casey's play, 2026-12-12). The text has
+    -- finished (checked above), so the window's own call that marks the
+    -- row shown sets it; his next Enter closed the result.
+    -- Only a result shown inside this window: an old one left up under the
+    -- next conversation is not this line's (GPT review, 2026-12-12), and
+    -- the reason for not counting the Enter does not matter (an away
+    -- mission still marked active gave "away mission"; Fable review).
+    pcall(function()
+        if not (w and w.bLineFinished == false) then return end
+        local wp = w:GetFullName():match("^%S+%s+(.+)$")
+        if not wp then return end
+        for _, o in ipairs(FindAllOf("WBP_AwayMissionOutcome_C") or {}) do
+            local op = o:IsValid() and o:GetFullName():match("^%S+%s+(.+)$")
+            if op and op:sub(1, #wp + 1) == wp .. "." and screen.shown(o) then
+                print("[VoyagerAccess] dialogue: result's line flag was off, set\n")
+                w:FinishShowingDialogueRow()
+                return
+            end
+        end
+    end)
     if elsewhere then
         stuck.line, stuck.count = nil, 0
     elseif line and line == stuck.line then
@@ -1323,6 +1345,82 @@ function M.skip()
     speech.say("Skipping", true)
     pawn:OnSkipActionStarted({})
     pawn:OnSkipActionTriggered({})
+    -- A cutscene in sector 11 played on through two skips (Casey's play,
+    -- 2026-12-11, after "A Borg Sphere is approaching"); the pawn also has
+    -- OnSkipActionOngoing, a held input. Still playing 1 s later: the
+    -- pawn's own SkipCutsceneAction is held through the game's input every
+    -- tick for 1.5 s, as Set course's hold is, and ends with the cutscene.
+    -- Bound to this cutscene (GPT and Fable reviews, 2026-12-12): looked at
+    -- every 100 ms for that second, and any look with no cutscene, a
+    -- conversation up or a newer skip ends it, so a cutscene that ended and
+    -- the next one that began are never skipped unasked. The pawn, its
+    -- action and the input subsystem are found again on every tick, never
+    -- kept.
+    local skip_at = M.skipped_at
+    -- Which cutscene this is, as names (never the objects): the pawn, and
+    -- its sequence when UE4SS can read the weak pointer. A new pawn or
+    -- sequence between two looks is the next cutscene (GPT re-review,
+    -- 2026-12-12: the input context alone stayed on across the change).
+    local function cutscene_id(p)
+        local id = ""
+        pcall(function() id = p:GetFullName() end)
+        pcall(function()
+            local s = p.SequenceActor
+            if s and s.Get then s = s:Get() end
+            if s and s:IsValid() then id = id .. "|" .. s:GetFullName() end
+        end)
+        return id
+    end
+    local skipped_id = cutscene_id(pawn)
+    local function skip_input()
+        local p = cutscene_pawn()
+        if not p or cutscene_id(p) ~= skipped_id then return nil end
+        local action = p and p.SkipCutsceneAction
+        local sub = input_subsystem()
+        if action and action:IsValid() and sub then return sub, action end
+        return nil
+    end
+    local function ours()
+        if M.skipped_at ~= skip_at or not M.cutscene_playing() then return false end
+        local p = cutscene_pawn()
+        if not p or cutscene_id(p) ~= skipped_id then return false end
+        local okd, w = pcall(M.active)
+        return not (okd and w)
+    end
+    local looks = 0
+    local function look()
+        ExecuteInGameThreadWithDelay(100, function()
+            pcall(function()
+                if not ours() then return end
+                looks = looks + 1
+                if looks < 10 then return look() end
+                if not skip_input() then
+                    print("[VoyagerAccess] cutscene: still playing, no skip input to hold\n")
+                    return
+                end
+                print("[VoyagerAccess] cutscene: still playing after the skip, holding its skip input\n")
+                local started, handle, n = os.clock(), nil, 0
+                handle = LoopInGameThreadWithDelay(1, function()
+                    n = n + 1
+                    local over = os.clock() - started > 1.5 or n > 600
+                    local ok, on = pcall(ours)
+                    if over or not (ok and on) then
+                        pcall(CancelDelayedAction, handle)
+                        if n > 0 and handle then
+                            print("[VoyagerAccess] cutscene: skip hold ended, " .. ((ok and on) and "still playing" or "cutscene over") .. "\n")
+                            handle = false
+                        end
+                        return
+                    end
+                    pcall(function()
+                        local sub, action = skip_input()
+                        if sub then sub:InjectInputVectorForAction(action, { X = 1.0, Y = 0.0, Z = 0.0 }, {}, {}) end
+                    end)
+                end)
+            end)
+        end)
+    end
+    look()
 end
 
 function M.install()

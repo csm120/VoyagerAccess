@@ -1,5 +1,22 @@
 # New in Voyager Access
 
+## Saturday December 12th 2026
+
+Version 0.4.23
+
+- New: in a battle's hero choice, each hero says their combat ability with its description, like "Ability: Nanoprobe Torpedo: Fires a special torpedo infused with Borg nanoprobes... 18 second cooldown." Before, only the ability's name was said.
+- New: Enter in the tech tree's A to Z list opens that technology and keeps you in A to Z, so Up and Down and closing the panel go back to your place in the A to Z list. A second Enter on the open technology starts its research.
+- Fixed: in the J and Shift+J room lists, the game's pointer now goes to each room as it is said, so holding E repairs or switches the room you heard. Before, E could act on the room the pointer was left on, like switching the Shield Generator off while the list was on another room.
+- Fixed: the game's pointer follows a room while the camera moves to it, so E pressed right after an arrow acts on that room and not on one passing by.
+- Fixed: Enter on a room whose upgrade, repair or build is ready now says the room's new state once the work is finished. Before, it finished in silence.
+- Fixed: Set course over a point with nothing else under the game's pointer starts the trip at once. Before, it could take four to seven seconds.
+- Fixed: the tech tree no longer goes silent after R. If its list is lost while the tree stays open, it is built again before your next key, and a key the tree uses never reaches the view behind it.
+- Fixed: Enter on Game Over's buttons, like Restart Sector, works. Before, Enter there did nothing.
+- Fixed: Shift+Enter skips a cutscene that played on after the first skip.
+- Fixed: Enter on an away mission's "Mission complete" result moves on again. Before, it could get stuck there.
+- Fixed: C's resource list and the arrows now use the same list, so Down moves through it and not the System Map.
+- Fixed: a hero whose name has a period, like "Dr. Forra Gegen", says "on the team", "unavailable" or an injury after the whole name.
+
 ## Wednesday December 9th 2026
 
 Version 0.4.22

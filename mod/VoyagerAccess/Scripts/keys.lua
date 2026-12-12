@@ -34,6 +34,14 @@ function M.on(name, fn)
     handlers[name] = fn
 end
 
+-- Run before each real key's handler (the name given): a reader that lost
+-- its state can build it again before the key is routed (the tech tree's
+-- list; GPT review, 2026-12-12: on_any runs after the handlers, so the key
+-- that found the list gone acted behind the tree). Returning true keeps the
+-- key from its handler.
+local before = {}
+function M.on_before(fn) before[#before + 1] = fn end
+
 -- Functions told after every batch of input, the game's own keys and mouse
 -- buttons too: anything the player presses can move the game's focus, so
 -- focus.lua looks once after each instead of every 100 ms (firefly82,
@@ -145,7 +153,17 @@ local function dispatch()
                 M.key_count = M.key_count + 1
                 M.prev_key_at, M.key_at = M.key_at, os.clock()
             end
-            local fn = (not is_tab) and handlers[name] or nil
+            -- A before function that returns true has answered the key
+            -- itself, and its handler does not run.
+            local taken = false
+            if not command and not is_tab then
+                for _, b in ipairs(before) do
+                    local okb, errb = pcall(b, name)
+                    if not okb then print("[VoyagerAccess] before-key error: " .. tostring(errb) .. "\n") end
+                    if okb and errb == true then taken = true end
+                end
+            end
+            local fn = (not is_tab and not taken) and handlers[name] or nil
             -- A tutorial stays open until Enter now (Casey, 2026-10-23):
             -- the moving keys say so instead of acting behind it.
             if fn and TUTORIAL_KEYS[name] then

@@ -428,8 +428,21 @@ function M.close()
     return true
 end
 
+-- C asks for the module each press: in Casey's game (2026-12-11) a second
+-- copy of this file was loaded mid-session, C opened the start copy's list
+-- and the arrows (focus.lua, require at each key) read the other, closed
+-- one, so Down moved the map. What loaded it again is not known; the line
+-- logged here once is for finding it.
+local warned = false
 function M.install()
-    require("keys").on("c", M.say)
+    require("keys").on("c", function()
+        local cur = require("resources")
+        if cur ~= M and not warned then
+            warned = true
+            print("[VoyagerAccess] resources: a second copy of resources.lua is loaded\n")
+        end
+        return cur.say()
+    end)
 end
 
 return M

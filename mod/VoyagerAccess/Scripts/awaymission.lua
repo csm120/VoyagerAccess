@@ -89,9 +89,48 @@ local function plaque_text(plaque)
     -- A battle's hero list shows each hero's combat ability (AbilityName,
     -- "Maquis Maneuver"), read as "Ability, Chakotay, Lv. 1, ..." before.
     local ability = sheet and sheet:IsValid() and plain(text_of(sheet.AbilityName)) or ""
-    -- In the battle list it counts as hidden although it is on screen.
-    local battle = path_of(plaque):find("CombatHeroSelectionButton", 1, true) ~= nil
-    if ability ~= "" and (battle or screen.shown(sheet.AbilityName)) then parts[#parts + 1] = "Ability: " .. ability end
+    -- In the battle list it counts as hidden although it is on screen. A
+    -- filled combat slot (HeroLoadout's pickers) is a battle card too.
+    local pp = path_of(plaque)
+    -- A standalone combat loadout's slot too, as is_slot finds it (GPT
+    -- review, 2026-12-12).
+    local battle = pp:find("CombatHeroSelectionButton", 1, true) ~= nil or pp:find("%.HeroLoadout%.") ~= nil
+        or pp:find("WBP_CombatHeroLoadout_C_", 1, true) ~= nil
+    -- The card's own ability text, name and description ("Nanoprobe
+    -- Torpedo: Fires a special torpedo ... 18 second cooldown."): the list's
+    -- WBP_CombatHeroPlaque has AbilityText, a filled slot's
+    -- WBP_CombatHeroSelctionPlaque AbilityTextBlock. Only the name was said
+    -- (Casey asked, 2026-12-11; the hero tab gives it in full).
+    local desc = ""
+    if battle then
+        -- By name through the card's own widget tree (rooms.parts_of), not
+        -- plaque.Field: each card class has only one of the two, and a read
+        -- of a Blueprint field UE4SS's cache has gone stale on crashed the
+        -- game in 0.4.11 (Fable review, 2026-12-12). A part parts_of does
+        -- not find is left to the game's description below.
+        local okp, parts = pcall(function() return require("rooms").parts_of(plaque) end)
+        for _, field in ipairs({ "AbilityText", "AbilityTextBlock" }) do
+            local okd, d = pcall(function() return plain(text_of(okp and parts[field])) end)
+            if okd and d ~= "" and not d:find("^Text Block") and desc == "" then desc = d end
+        end
+        -- The list's card shows only the name ("Inspection" in Casey's
+        -- game, 2026-12-11; he asked for the description there too, as the
+        -- hero tab and a filled slot give it): the game's own
+        -- STVHeroManager.GetHeroAbilityDescription for the card's hero.
+        if desc == "" or desc == ability then
+            local okm, m = pcall(function()
+                return plain(plaque.HeroManager:GetHeroAbilityDescription(plaque.MyHero):ToString())
+            end)
+            if okm and m and m ~= "" and m ~= ability then desc = m end
+        end
+        if desc == ability then desc = "" end
+    end
+    if desc ~= "" then
+        if ability ~= "" and not desc:find(ability, 1, true) then desc = ability .. ": " .. desc end
+        parts[#parts + 1] = "Ability: " .. desc
+    elseif ability ~= "" and (battle or screen.shown(sheet.AbilityName)) then
+        parts[#parts + 1] = "Ability: " .. ability
+    end
     return sentences(parts)
 end
 
@@ -380,6 +419,21 @@ function M.hero_condition(id)
     return #out > 0 and table.concat(out, ", ") or nil
 end
 
+-- ", on the team" after the hero's name. The first comma or period was
+-- taken as the name's end, so "Dr. Forra Gegen" became "Dr, on the team.
+-- Forra Gegen" (Casey's play, 2026-12-11).
+-- Words put right after the hero's name; "unavailable" and the condition too
+-- (Fable review, 2026-12-12: "Dr, unavailable. Forra Gegen").
+local function after_name(text, name, words)
+    if name ~= "" and text:sub(1, #name) == name then
+        return name .. ", " .. words .. text:sub(#name + 1)
+    end
+    -- %-signs in the words are not captures.
+    local safe = words:gsub("%%", "%%%%")
+    return (text:gsub("^([^,%.]+)", "%1, " .. safe, 1))
+end
+local function with_team(text, name) return after_name(text, name, "on the team") end
+
 function M.hero_label(path)
     local b = StaticFindObject(path)
     if not (b and b:IsValid()) then return nil end
@@ -420,7 +474,7 @@ function M.hero_label(path)
             end)
         end)
     end
-    if on_team then text = text:gsub("^([^,%.]+)", "%1, on the team", 1) end
+    if on_team then text = with_team(text, name) end
     local oke, enabled = pcall(function() return b:GetIsEnabled() end)
     -- A battle's unavailable heroes stay enabled and are drawn at half
     -- opacity (Chakotay and B'Elanna in the sparring match against their own
@@ -436,9 +490,9 @@ function M.hero_label(path)
         if word then text = (text:gsub(", " .. word .. "([,%.])", "%1", 1)) end
     end
     if (oke and enabled == false) or (oko and type(op) == "number" and op < 0.75) then
-        text = text:gsub("^([^,%.]+)", "%1, unavailable" .. (cond and (": " .. cond) or ""), 1)
+        text = after_name(text, name, "unavailable" .. (cond and (": " .. cond) or ""))
     elseif cond then
-        text = text:gsub("^([^,%.]+)", "%1, " .. cond, 1)
+        text = after_name(text, name, cond)
     end
     if index then text = text:gsub("%.$", "") .. string.format(", %d of %d.", index, #shown) end
     return text
