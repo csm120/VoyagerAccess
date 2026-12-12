@@ -127,6 +127,30 @@ class DeadAfterRTests(unittest.TestCase):
         self.assertFalse(self.before_taken("down"))
         self.assertTrue(self.M.open())
 
+    def test_empty_grid_backspace_closes_the_tree(self):
+        # GPT 6.3 re-review: no test failed with this path removed.
+        self.empty_grid()
+        self.lua.execute("local M = ... ; M.back = function() backed = true end", self.M)
+        self.assertTrue(self.before_taken("backspace"))
+        self.assertTrue(self.g.backed)
+
+    # GPT 6.3 re-review, 2026-12-12: the Tech Tree tutorial up over an
+    # empty grid; Down and Enter said "not ready" instead of browsing and
+    # closing the tutorial. The mod's own lists keep their keys too.
+    def test_empty_grid_tutorial_keeps_its_keys(self):
+        self.empty_grid()
+        self.lua.execute("package.loaded['popups'].tutorial_open = function() return true end")
+        self.assertFalse(self.before_taken("down"))
+        self.assertFalse(self.before_taken("enter"))
+
+    def test_empty_grid_mod_lists_keep_their_keys(self):
+        self.empty_grid()
+        for mod in ("hotkeys", "whatsnew", "credits"):
+            with self.subTest(mod=mod):
+                self.lua.execute(f"package.loaded[{mod!r}] = {{ open = function() return true end }}")
+                self.assertFalse(self.before_taken("down"))
+                self.lua.execute(f"package.loaded[{mod!r}] = {{ open = function() return false end }}")
+
     def test_really_closed_stays_closed(self):
         # Negative twin: a tree that did close is not read again.
         self.g.tree_open = False

@@ -1142,6 +1142,15 @@ function M.install()
                 if list or not TREE_KEYS[name] then return end
                 local still, up = pcall(open_now)
                 if not (still and up) then return end
+                -- A tutorial or one of the mod's own lists in front keeps
+                -- its keys (GPT 6.3 re-review, 2026-12-12: the Tech Tree
+                -- tutorial's Down and Enter said "not ready").
+                local okt, tut = pcall(function() return require("popups").tutorial_open() end)
+                if okt and tut then return end
+                for _, mod in ipairs({ "hotkeys", "whatsnew", "credits" }) do
+                    local okm, shown = pcall(function() return require(mod).open() end)
+                    if okm and shown then return end
+                end
                 print("[VoyagerAccess] techtree: no list yet, " .. tostring(name) .. " kept from the view behind\n")
                 if name == "backspace" then M.back() else speech.say("The tech tree list is not ready yet.", true) end
                 return true

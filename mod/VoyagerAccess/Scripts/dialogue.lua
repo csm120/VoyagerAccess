@@ -1340,6 +1340,10 @@ function M.skip()
         speech.say("Nothing to skip", true)
         return
     end
+    -- Named before the skip calls: the pawn may change once they run (GPT
+    -- 6.3 re-review, 2026-12-12).
+    local skipped_id = ""
+    pcall(function() skipped_id = pawn:GetFullName() end)
     print("[VoyagerAccess] cutscene: skip\n")
     M.skipped_at = os.clock()
     speech.say("Skipping", true)
@@ -1368,7 +1372,6 @@ function M.skip()
         pcall(function() id = p:GetFullName() end)
         return id
     end
-    local skipped_id = cutscene_id(pawn)
     local function skip_input()
         local p = cutscene_pawn()
         if not p or cutscene_id(p) ~= skipped_id then return nil end
@@ -1379,10 +1382,12 @@ function M.skip()
     end
     local function ours()
         if M.skipped_at ~= skip_at or not M.cutscene_playing() then return false end
-        local p = cutscene_pawn()
-        if not p or cutscene_id(p) ~= skipped_id then return false end
+        -- The conversation first: the leftover pawn is never touched while
+        -- a dialogue is up (the UE4SS crash of 2026-10-10 above).
         local okd, w = pcall(M.active)
-        return not (okd and w)
+        if okd and w then return false end
+        local p = cutscene_pawn()
+        return p ~= nil and cutscene_id(p) == skipped_id
     end
     local looks = 0
     local function look()

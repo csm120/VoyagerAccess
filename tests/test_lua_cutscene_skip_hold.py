@@ -137,6 +137,48 @@ class CutsceneSkipHoldTests(unittest.TestCase):
         self.g.tick(3)
         self.assertEqual(self.g.injected, n)
 
+    # GPT 6.3 re-review, 2026-12-12: the pawn was looked up before the
+    # conversation check; touching the leftover pawn during a dialogue
+    # crashed UE4SS (2026-10-10).
+    def count_pawn_finds(self):
+        self.lua.execute("""
+            pawn_finds = 0
+            local prev = FindAllOf
+            function FindAllOf(cls)
+                if cls == "STVCutscenePawn" then pawn_finds = pawn_finds + 1 end
+                return prev(cls)
+            end
+        """)
+
+    def test_conversation_up_pawn_never_looked_up(self):
+        self.M.skip()
+        self.wait(3)
+        self.lua.execute("require('dialogue').active = function() return {} end")
+        self.count_pawn_finds()
+        self.wait(7)
+        self.g.tick(3)
+        self.assertEqual(self.g.pawn_finds, 0)
+
+    def test_no_conversation_pawn_still_looked_up(self):
+        # Negative twin: the look does find the pawn when nothing is up.
+        self.M.skip()
+        self.wait(3)
+        self.count_pawn_finds()
+        self.wait(1)
+        self.assertGreater(self.g.pawn_finds, 0)
+
+    def test_name_taken_before_the_direct_calls(self):
+        self.lua.execute("""
+            calls = {}
+            pawn.GetFullName = function() calls[#calls + 1] = "name" return "STVCutscenePawn /Game/Maps/X.X:PersistentLevel.Pawn_1" end
+            pawn.OnSkipActionStarted = function() calls[#calls + 1] = "started" end
+        """)
+        self.M.skip()
+        order = [v for v in self.g.calls.values()]
+        # One name read finds the pawn (PersistentLevel), one names it.
+        before = order[:order.index("started")]
+        self.assertEqual(before.count("name"), 2, order)
+
     def test_objects_found_again_each_tick(self):
         # The pawn's action replaced mid-hold: the new one is held.
         self.M.skip()
