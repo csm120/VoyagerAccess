@@ -987,4 +987,10 @@ return {
     ["analysis paused, {n}%"] = "Analyse pausiert, {n}%",
     ["in progress, {n}%"] = "läuft, {n}%",
     ["paused, {n}%"] = "pausiert, {n}%",
+    ["Asteroid Field"] = "Asteroidenfeld",
+    ["Contamination Cloud"] = "Kontaminierungswolke",
+    ["Ion Storm"] = "Ionensturm",
+    ["Nebula"] = "Nebel",
+    ["Neutronic Storm"] = "Neutronensturm",
+    ["Plasma Storm"] = "Plasmasturm",
 }

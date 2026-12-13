@@ -94,3 +94,26 @@ class EventRepeatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class AwayPlaceTranslatedTests(unittest.TestCase):
+    """GPT's review, 2026-12-13: the away header's "system {s}" is now made
+    by tr.fill, so in German it reads "Drayan II, System 3 7 7 6" and the
+    check for ", system " missed it: the place was said again."""
+
+    def test_place_heard_in_every_language(self):
+        for culture in ("de", "es", "fr", "ja", "pl", "ru", "zh-Hans"):
+            with self.subTest(culture=culture):
+                lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+                lua.execute('os.setlocale("C", "ctype")')
+                lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+                lua.execute(STUBS)
+                lua.execute('print = function() end')
+                lua.execute('StaticFindObject = function() return { GetCurrentCulture = function() '
+                            'return { ToString = function() return "%s" end } end } end' % culture)
+                M = lua.execute("return (require('popups'))")
+                tr = lua.execute("return (require('tr'))")
+                header = "Drayan II, " + tr.fill("system {s}", "3 7 7 6") + "."
+                self.assertTrue(M.place_heard(header, lua.table_from(["Arrived at Drayan II"])), header)
+                self.assertFalse(M.place_heard(header, lua.table_from(["Arrived at Kazon Raider"])), header)

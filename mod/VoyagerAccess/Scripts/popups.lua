@@ -459,7 +459,12 @@ end
 -- 1.") names a place said in one of the recent lines: "Arrived at Drayan
 -- II" came 11 s before it (Casey's play, 2026-11-08).
 function M.place_heard(text, recent)
-    local name = type(text) == "string" and text:match("^(.-), system ")
+    if type(text) ~= "string" then return false end
+    -- away_detail makes "system {s}" by tr.fill, already in the game's
+    -- language ("Drayan II, System 3 7 7 6", GPT review, 2026-12-13).
+    local sys = require("tr").fill("system {s}", "")
+    local name = text:match("^(.-), system ")
+        or text:match("^(.-), " .. sys:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
     if not name or name == "" then return false end
     -- The whole name: "Drayan I" is not heard in "Drayan II" (review).
     for _, l in ipairs(recent or {}) do
@@ -1980,7 +1985,9 @@ local function away_detail(parts)
     -- "system 8,016.3" read as a number (Friendship One, VM, 2026-10-21).
     if system and system ~= "" then
         local ok, spoken = pcall(function() return require("system").spoken_number(system) end)
-        out[#out + 1] = "system " .. ((ok and spoken) or system)
+        -- By tr.fill: "system {s}" is kept from the line pass, which turned
+        -- the game's own Polish "system" into "układ" (2026-12-13).
+        out[#out + 1] = require("tr").fill("system {s}", (ok and spoken) or system)
     end
     if #out == 0 then return "" end
     return table.concat(out, ", ") .. "."

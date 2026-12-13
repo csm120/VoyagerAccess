@@ -1,5 +1,16 @@
 # New in Voyager Access
 
+## Sunday December 13th 2026, later
+
+Version 0.4.26
+
+- Fixed: in Japanese and Chinese, a research or analysis that is paused now says its percentage with the language's own comma, like "一時停止中、40%". In German, French, Japanese, Polish, Russian and Chinese, the tech tree's "Researching" line is now one sentence in the right order; Japanese, for one, now says the technology's name, then 研究中 and the percentage.
+- Fixed: in Polish, the game's own word "system", as in "system podtrzymywania życia", is left as the game wrote it. It had been changed to "układ", the word the mod uses for a star system.
+- Fixed: in German, Japanese and Chinese, a sentence that follows one of the mod's own phrases is no longer pulled into it. This was the cause of the Shuttle bay's Build line coming out in the wrong order in 0.4.25, and now no other line can do it.
+- Fixed: in German, Arturis's ability in the battle hero list says "25 Sekunden Abklingzeit". The game's own text says "25 second Sekunden", and the mod had made it "25 Sekunde Sekunden".
+- Fixed: a point inside a storm, nebula or asteroid field names it in your language even when the game cannot find the name itself.
+- Fixed: in Japanese and Chinese, a line no longer ends in "。." on a braille display.
+
 ## Sunday December 13th 2026
 
 Version 0.4.25

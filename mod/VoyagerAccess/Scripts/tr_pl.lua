@@ -1038,4 +1038,10 @@ return {
     ["analysis paused, {n}%"] = "analiza wstrzymana, {n}%",
     ["in progress, {n}%"] = "w toku, {n}%",
     ["paused, {n}%"] = "wstrzymane, {n}%",
+    ["Asteroid Field"] = "Pole asteroidów",
+    ["Contamination Cloud"] = "Chmura skażenia",
+    ["Ion Storm"] = "Burza jonowa",
+    ["Nebula"] = "Mgławica",
+    ["Neutronic Storm"] = "Burza neutronowa",
+    ["Plasma Storm"] = "Burza plazmowa",
 }

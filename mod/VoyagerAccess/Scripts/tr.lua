@@ -55,14 +55,18 @@ local function compile(key, value)
         -- translation that moves it would lose it), elsewhere as little as
         -- reaches the next fixed word.
         local last = b == #key
-        pat = pat .. (kind == "n" and "([%+%-]?%d[%d,%.]*)" or (last and "([^%.]*)" or "([^%.]-)"))
+        pat = pat .. (kind == "n" and "([%+%-]?%d[%d,%.]*)" or (last and "([^%.\3]*)" or "([^%.\3]-)"))
         i = b + 1
     end
     -- A hyphen against a word makes it part of a game compound: German
     -- "die Enter-Fähigkeit", "Verbesserungs-Button" (scan of every line-pass
     -- word against the game's strings, 2026-12-13).
-    if key:match("^%w") then pat = "%f[%w%-]" .. pat end
-    if key:match("%w$") then pat = pat .. "%f[^%w%-]" end
+    -- ASCII letters only, not %w: %w follows the C library's locale, and
+    -- under .1252 the bytes of Japanese and Chinese text count as letters,
+    -- so "Ion Storm" right after "位于" had no edge (GPT review, 2026-12-13;
+    -- the game runs in "C", Python's tests in .1252).
+    if key:match("^%w") then pat = "%f[A-Za-z0-9%-]" .. pat end
+    if key:match("%w$") then pat = pat .. "%f[^A-Za-z0-9%-]" end
     -- {n} and {s} take the template's slots in order; {1}, {2} name a slot
     -- when the language needs another word order.
     local rep, k = value:gsub("%%", "%%%%"), 0
@@ -76,7 +80,8 @@ local function compile(key, value)
     -- stayed English (German Combat tab, VM, 2026-10-20). pass() gives the
     -- separator back.
     local n_last = kinds[n] == "n" and key:sub(-3) == "{n}"
-    return { key = key, pat = pat, rep = rep, len = #fixed, slots = n, kinds = kinds, n_last = n_last }
+    local pct = key:find("{n}%", 1, true) ~= nil
+    return { key = key, pat = pat, rep = rep, len = #fixed, slots = n, pct = pct, kinds = kinds, n_last = n_last }
 end
 
 -- Safe for the line-wide pass: two or more words, a word beside {n}, or
@@ -91,8 +96,13 @@ end
 -- "point" (the decimal word, system.lua asks M.word for it) is French: "1
 -- point d'énergie" became "1 virgule d'énergie" in the battle hero list,
 -- and "Point d'intérêt", "sur le point de" are in 13 more game texts (VM
--- and the scan, 2026-12-13).
-local GAME_WORDS = { Operation = true, Level = true, Story = true, Research = true, point = true }
+-- and the scan, 2026-12-13). "system {s}" is Polish: the game's "system
+-- podtrzymywania życia" became "układ ..." in 9 texts; popups.lua fills it.
+-- The phenomenon names are system.lua's fallback, by M.word: the Spanish
+-- game's own place "Proto Nebula" became "Proto Nebulosa" (GPT).
+local GAME_WORDS = { Operation = true, Level = true, Story = true, Research = true, point = true, ["system {s}"] = true,
+    ["Asteroid Field"] = true, ["Contamination Cloud"] = true, ["Ion Storm"] = true, Nebula = true,
+    ["Neutronic Storm"] = true, ["Plasma Storm"] = true }
 local function line_safe(key)
     if GAME_WORDS[key] then return false end
     local plain = key:gsub("{[ns]}", "")
@@ -139,6 +149,12 @@ local function load(code)
     -- context), then the key's text, settle it the same way every time.
     table.sort(data.compiled, function(a, b)
         if a.len ~= b.len then return a.len > b.len end
+        -- A percentage template first: the lone "paused" went ahead of
+        -- "paused, {n}%" (Japanese "一時停止中, 40%", GPT review,
+        -- 2026-12-13). Only percentages: for counts the lone word first is
+        -- what keeps "1 herido" singular ("{n} injured" is "{n} heridos";
+        -- GPT's second look). For the rest, fewer slots first.
+        if a.pct ~= b.pct then return a.pct end
         if a.slots ~= b.slots then return a.slots < b.slots end
         if #a.key ~= #b.key then return #a.key > #b.key end
         return a.key < b.key
@@ -194,7 +210,12 @@ local function pass(text, d, store, depth)
                 end
             end
             store[#store + 1] = expand(c.rep, caps)
-            return "\1" .. ("\2"):rep(#store) .. "\1" .. back
+            -- A piece that begins a sentence (". Costs {s}") is marked
+            -- with \3, which no {s} slot takes: "{s} bauen" took it as
+            -- part of its own sentence ("Xyz. Kosten 40 Abc bauen", Fable,
+            -- 2026-12-13).
+            local m = c.key:sub(1, 1) == "." and "\3" or "\1"
+            return m .. ("\2"):rep(#store) .. m .. back
         end)
         if ok then text = out end
     end
@@ -206,6 +227,7 @@ end
 -- patterns (outside review of firefly82's patch, 2026-10-21). Cleared when
 -- it grows past MEMO_MAX lines or the language changes.
 local MEMO_MAX = 400
+local GAME_FIXES = { de = { { "(%d) second Sekunden", "%1 Sekunden" } } }
 local memo, memo_for, memo_n = {}, nil, 0
 
 function M.apply(text)
@@ -216,14 +238,24 @@ function M.apply(text)
     local hit = memo[text]
     if hit then return hit end
     local original = text
+    -- The game's own slips in its translations, mended before the pass
+    -- makes them worse: German Arturis "25 second Sekunden Abklingzeit"
+    -- became "25 Sekunde Sekunden" (2026-12-13).
+    for _, f in ipairs(GAME_FIXES[code_now] or {}) do text = text:gsub(f[1], f[2]) end
     local store = {}
     text = pass(text, d, store, 1)
     -- Markers can sit inside a later piece's slot; unwrap until none left.
     for _ = 1, 10 do
         local n
-        text, n = text:gsub("\1(\2+)\1", function(s) return store[#s] or "" end)
+        text, n = text:gsub("[\1\3](\2+)[\1\3]", function(s) return store[#s] or "" end)
         if n == 0 then break end
     end
+    -- The game's Japanese and Chinese sentences end in "。" and the mod's
+    -- line adds "." after them; braille showed "。." (VM, 2026-12-13).
+    -- Only a full stop that ends there: "。.wav" is a file name (GPT).
+    text = text:gsub("。%.(%s)", "。%1"):gsub("。%.$", "。")
+    -- A piece that began ". Not available." after the game's "。" (Fable).
+    text = text:gsub("。。", "。")
     memo[original] = text
     memo_n = memo_n + 1
     return text

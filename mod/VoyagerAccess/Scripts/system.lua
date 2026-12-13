@@ -312,9 +312,12 @@ end
 -- Class name part to the string table's key.
 local PHENOMENA = { AsteroidField = "AsteroidField", ContaminationCloud = "ContaminatedCloud", IonStorm = "IonStorm",
     Nebula = "Nebula", NeutronicStorm = "NeutronicStorm", PlasmaStorm = "PlasmaStorm" }
+local PHENOMENON_EN = { AsteroidField = "Asteroid Field", ContaminatedCloud = "Contamination Cloud", IonStorm = "Ion Storm",
+    Nebula = "Nebula", NeutronicStorm = "Neutronic Storm", PlasmaStorm = "Plasma Storm" }
 local phenomenon_names = {}
 local function phenomenon_name(key)
-    if phenomenon_names[key] then return phenomenon_names[key] end
+    local ck = key .. "|" .. require("tr").code()   -- per language
+    if phenomenon_names[ck] then return phenomenon_names[ck] end
     local word = nil
     pcall(function()
         local lib = StaticFindObject("/Script/Engine.Default__KismetTextLibrary")
@@ -324,8 +327,11 @@ local function phenomenon_name(key)
             if s ~= "" then word = s end
         end
     end)
-    word = word or (key:gsub("(%l)(%u)", "%1 %2"))
-    phenomenon_names[key] = word
+    -- The lookup failed: the game's English name, in the game's language
+    -- from the mod's tables (GPT review, 2026-12-13: "位于Asteroid Field内").
+    -- tr.word: Asteroid Field | Contamination Cloud | Ion Storm | Nebula | Neutronic Storm | Plasma Storm
+    word = word or require("tr").word(PHENOMENON_EN[key] or (key:gsub("(%l)(%u)", "%1 %2")))
+    phenomenon_names[ck] = word
     return word
 end
 

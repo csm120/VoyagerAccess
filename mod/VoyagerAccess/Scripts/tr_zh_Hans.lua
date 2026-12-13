@@ -987,4 +987,10 @@ return {
     ["analysis paused, {n}%"] = "分析已暂停，{n}%",
     ["in progress, {n}%"] = "进行中，{n}%",
     ["paused, {n}%"] = "已暂停，{n}%",
+    ["Asteroid Field"] = "小行星带",
+    ["Contamination Cloud"] = "污染云",
+    ["Ion Storm"] = "离子风暴",
+    ["Nebula"] = "星云",
+    ["Neutronic Storm"] = "中子风暴",
+    ["Plasma Storm"] = "离子风暴",
 }
