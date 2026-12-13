@@ -1,5 +1,15 @@
 # New in Voyager Access
 
+## Sunday December 13th 2026
+
+Version 0.4.25
+
+- Fixed: in French, the game's own word "point" was sometimes changed to "virgule", the word the mod says for a decimal point. Carey's ability said "1 virgule d'énergie" where the game says "1 point d'énergie", and "Point d'intérêt" and "sur le point de" were changed the same way.
+- Fixed: in German, a word joined to another by a hyphen is now left as the game wrote it, like "die Enter-Fähigkeit", which had become "die Eingabe-Fähigkeit".
+- Fixed: in every language but English, some of the mod's words could come out one way on one start of the game and another way on the next, like Spanish "bloqueado" or "bloqueada". They now come out the same every time.
+- Fixed: in Japanese, a story choice you cannot take that needs something now says what it needs before saying it cannot be chosen; the words had come out in the wrong order. A button you cannot use now says 使用不可, not the away team's 参加不可.
+- Fixed: in German and Japanese, the Shuttle bay's Build button says the shuttle and what it costs in the right order. German had said "Class 2 Shuttle. Kosten 40 Duranium bauen" in place of "Class 2 Shuttle bauen. Kosten 40 Duranium".
+
 ## Saturday December 12th 2026, evening
 
 Version 0.4.24

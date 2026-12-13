@@ -736,9 +736,13 @@ function M.shuttle_build_text(s)
         end
         return table.concat(parts, ". ") .. "."
     end
-    local parts = { "Build " .. s.kind }
-    if (s.costs or "") ~= "" then parts[#parts + 1] = "Costs " .. s.costs end
-    if cycles:match("^%d+$") then parts[#parts + 1] = cycles .. (cycles == "1" and " cycle" or " cycles") end
+    -- Each part by tr.fill, as "Building {s}" above: "Build {s}" puts the
+    -- name first in German and Japanese, and the line pass's ". Costs {s}"
+    -- took the full stop that ended it ("Class 2 Shuttle. Kosten 40
+    -- Duranium bauen", Fable re-review, 2026-12-13).
+    local parts = { tr.fill("Build {s}", s.kind) }
+    if (s.costs or "") ~= "" then parts[#parts + 1] = tr.fill("Costs {s}", s.costs) end
+    if cycles:match("^%d+$") then parts[#parts + 1] = tr.fill(cycles == "1" and "{n} cycle" or "{n} cycles", tonumber(cycles)) end
     return table.concat(parts, ". ") .. "."
 end
 
@@ -841,7 +845,7 @@ function M.shuttle_label(b, path)
     if not (w and w:IsValid()) then return nil end
     local name = path:match("([%w_]+)$")
     local wp = parts_of(w)   -- by name, not Blueprint fields (parts_of)
-    local kind = M.shuttle_kind(plain(text_of(wp.Text_ShuttleType)), M.shuttle_build_tag(w)) or "shuttle"
+    local kind = M.shuttle_kind(plain(text_of(wp.Text_ShuttleType)), M.shuttle_build_tag(w)) or require("tr").word("shuttle")   -- tr.fill's slot is not translated (GPT review, 2026-12-13)
     local costs = {}
     local prefix = entry .. "."
     for _, c in ipairs(FindAllOf("WBP_ShuttleCost_SingleResource_C") or {}) do

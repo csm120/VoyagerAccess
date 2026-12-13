@@ -102,6 +102,88 @@ class ShuttleBuildingTests(unittest.TestCase):
 
 
 
+REAL_TR = STUBS.split('package.preload["tr"]')[0] + r"""
+function StaticFindObject()
+    return { GetCurrentCulture = function() return { ToString = function() return CULTURE end } end }
+end
+function FindAllOf() return {} end
+function FindFirstOf() return nil end
+function RegisterHook() end
+function NotifyOnNewObject() end
+function ExecuteInGameThread(fn) fn() end
+function ExecuteInGameThreadWithDelay() end
+function LoopAsync() end
+"""
+
+
+@unittest.skipIf(lupa is None, "lupa not installed")
+class ShuttleBuildTranslatedTests(unittest.TestCase):
+    """Fable's re-review, 2026-12-13: "Build {s}" puts the name first in
+    German and Japanese ("{s} bauen", "{s}を建設"), and ". Costs {s}" took
+    the full stop that ended it: "Class 2 Shuttle. Kosten 40 Duranium
+    bauen. 12 Zyklen." Runs the real rooms.lua and tr.lua with the shipped
+    tables, then the line pass speech.say would run."""
+
+    def said(self, culture):
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        lua.execute(f'CULTURE = "{culture}"')
+        lua.execute(REAL_TR)
+        M = lua.execute("return (require('rooms'))")
+        tr = lua.execute("return (require('tr'))")
+        s = M.shuttle_build_text(lua.table_from({"kind": "Xyz", "costs": "40 Abc", "cycles": "12"}))
+        return tr.apply(s)
+
+    def test_german_build_stays_one_sentence(self):
+        out = self.said("de")
+        self.assertTrue(out.startswith("Xyz bauen. Kosten 40 Abc"), out)
+
+    def test_japanese_build_stays_one_sentence(self):
+        out = self.said("ja")
+        self.assertTrue(out.startswith("Xyzを建設"), out)
+
+    def test_english_unchanged(self):
+        self.assertEqual(self.said("en"), "Build Xyz. Costs 40 Abc. 12 cycles.")
+
+    def label_said(self, culture, locale=None):
+        """The real shuttle_label for a Build button whose entry has no
+        shuttle name and no tag, so the fallback word is used."""
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        lua.execute(f'CULTURE = "{culture}"')
+        lua.execute(REAL_TR)
+        if locale:
+            lua.execute(f'os.setlocale("{locale}")')
+        lua.execute(r"""
+            package.loaded["text"] = { prep = function(s) return s or "" end }
+            local culture_obj = { GetCurrentCulture = function() return { ToString = function() return CULTURE end } end }
+            function StaticFindObject(p)
+                if p == "Entry" then return { IsValid = function() return true end } end
+                return culture_obj
+            end
+        """)
+        M = lua.execute("return (require('rooms'))")
+        lua.execute("local M = require('rooms'); M.parts_of = function() return {} end")
+        tr = lua.execute("return (require('tr'))")
+        b = lua.eval("{ GetIsEnabled = function() return true end }")
+        s = M.shuttle_label(b, "Entry.WidgetTree_1.BuildButton")
+        return tr.apply(s)
+
+    def test_unnamed_shuttle_word_translated(self):
+        """GPT's final review, 2026-12-13: the English fallback "shuttle"
+        went into tr.fill's slot untranslated: "shuttleを建設" under a
+        .1252 locale (it was "シャトルを建設" before the tr.fill change)."""
+        for locale in (None, ".1252"):
+            with self.subTest(locale=locale):
+                if locale and not lupa.LuaRuntime().eval(f'os.setlocale("{locale}")'):
+                    self.skipTest("no .1252 locale")
+                out = self.label_said("ja", locale)
+                self.assertTrue(out.startswith("シャトルを建設"), out)
+
+    def test_unnamed_shuttle_english(self):
+        self.assertTrue(self.label_said("en").startswith("Build shuttle"), self.label_said("en"))
+
+
 CONFIGS = r"""
 local function fname(s) return { ToString = function() return s end } end
 local function cfg(name, tag)

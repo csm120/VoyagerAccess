@@ -58,8 +58,11 @@ local function compile(key, value)
         pat = pat .. (kind == "n" and "([%+%-]?%d[%d,%.]*)" or (last and "([^%.]*)" or "([^%.]-)"))
         i = b + 1
     end
-    if key:match("^%w") then pat = "%f[%w]" .. pat end
-    if key:match("%w$") then pat = pat .. "%f[%W]" end
+    -- A hyphen against a word makes it part of a game compound: German
+    -- "die Enter-Fähigkeit", "Verbesserungs-Button" (scan of every line-pass
+    -- word against the game's strings, 2026-12-13).
+    if key:match("^%w") then pat = "%f[%w%-]" .. pat end
+    if key:match("%w$") then pat = pat .. "%f[^%w%-]" end
     -- {n} and {s} take the template's slots in order; {1}, {2} name a slot
     -- when the language needs another word order.
     local rep, k = value:gsub("%%", "%%%%"), 0
@@ -73,7 +76,7 @@ local function compile(key, value)
     -- stayed English (German Combat tab, VM, 2026-10-20). pass() gives the
     -- separator back.
     local n_last = kinds[n] == "n" and key:sub(-3) == "{n}"
-    return { pat = pat, rep = rep, len = #fixed, slots = n, kinds = kinds, n_last = n_last }
+    return { key = key, pat = pat, rep = rep, len = #fixed, slots = n, kinds = kinds, n_last = n_last }
 end
 
 -- Safe for the line-wide pass: two or more words, a word beside {n}, or
@@ -85,7 +88,11 @@ end
 -- tree's "Level 2" became "Stufe 2" (firefly82, 2026-10-24, checked against
 -- the game's German string tables: Operation in 10 texts, Level in room and
 -- tech names, Story and Research in one each). Those go through M.word only.
-local GAME_WORDS = { Operation = true, Level = true, Story = true, Research = true }
+-- "point" (the decimal word, system.lua asks M.word for it) is French: "1
+-- point d'énergie" became "1 virgule d'énergie" in the battle hero list,
+-- and "Point d'intérêt", "sur le point de" are in 13 more game texts (VM
+-- and the scan, 2026-12-13).
+local GAME_WORDS = { Operation = true, Level = true, Story = true, Research = true, point = true }
 local function line_safe(key)
     if GAME_WORDS[key] then return false end
     local plain = key:gsub("{[ns]}", "")
@@ -116,16 +123,25 @@ local function load(code)
             -- capitalizes each part ("Up to 49 Tritanium" stayed English,
             -- VM, 2026-10-20). The translation's first letter follows when
             -- it is a plain letter (other scripts keep their own case).
-            local cap = key:gsub("^%l", string.upper)
+            -- Plain a to z only: %l and string.upper follow the C locale,
+            -- and a locale that counts a UTF-8 lead byte as a letter broke
+            -- Japanese text (Fable review, 2026-12-13).
+            local cap = key:gsub("^[a-z]", string.upper)
             if cap ~= key and t[cap] == nil then
-                data.compiled[#data.compiled + 1] = compile(cap, (value:gsub("^%l", string.upper)))
+                data.compiled[#data.compiled + 1] = compile(cap, (value:gsub("^[a-z]", string.upper)))
             end
         end
     end
-    -- Longest first, so "Decks {n} to {n}" wins over "{n} to {n}".
+    -- Longest first, so "Decks {n} to {n}" wins over "{n} to {n}". A tie
+    -- went by pairs() order, which changes from one start to the next:
+    -- Spanish ", locked" was "bloqueado" or "bloqueada" (Fable review,
+    -- 2026-12-13). The longer whole key (its punctuation and spaces are
+    -- context), then the key's text, settle it the same way every time.
     table.sort(data.compiled, function(a, b)
         if a.len ~= b.len then return a.len > b.len end
-        return a.slots < b.slots
+        if a.slots ~= b.slots then return a.slots < b.slots end
+        if #a.key ~= #b.key then return #a.key > #b.key end
+        return a.key < b.key
     end)
     loaded[code] = data
     print("[VoyagerAccess] tr: " .. code .. ", " .. #data.compiled .. " phrases\n")

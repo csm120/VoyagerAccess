@@ -2203,7 +2203,10 @@ label_for = function(b, path)
         end
         label = table.concat(texts, ". ")
         if label == "" then label = nil end
-        if label and not b:GetIsEnabled() then label = label:gsub("%.$", "") .. ", unavailable" end
+        -- The general word by exact lookup: the line pass's ", unavailable"
+        -- is the away team's (Japanese "cannot take part", 参加不可), and a
+        -- disabled mission choice took it (GPT re-review, 2026-12-13).
+        if label and not b:GetIsEnabled() then label = label:gsub("%.$", "") .. ", " .. require("tr").word("unavailable") end
         -- "1 of 2": two offer options sounded like one going on (Excess
         -- Power, VM, 2026-10-15).
         if label then
