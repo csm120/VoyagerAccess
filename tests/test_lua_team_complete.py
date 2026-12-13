@@ -88,5 +88,33 @@ class TeamCompleteTests(unittest.TestCase):
         self.assertNotIn("Team complete", label)
 
 
+@unittest.skipIf(lupa is None, "lupa not installed")
+class CombatSlotReadsTests(unittest.TestCase):
+    """GPT second re-review, 2026-12-12: a combat slot read every picker's
+    card for the away team's "Team complete" check it never says."""
+
+    def setUp(self):
+        self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(f"package.path = {str(SCRIPTS / '?.lua')!r} .. ';' .. package.path")
+        self.lua.execute(STUBS.replace("WBP_AwayMissionLoadout_C_7", "WBP_CombatHeroLoadout_C_7"))
+        self.M = self.lua.execute("return (require('awaymission'))")
+
+    def test_combat_slot_reads_only_its_own_card(self):
+        self.lua.execute("""
+            fill(3)
+            name_reads = 0
+            for i = 1, 3 do
+                local t = pickers[i].HeroPlaque.HeroNameText
+                local g = t.GetText
+                t.GetText = function(...) name_reads = name_reads + 1; return g(...) end
+            end
+        """)
+        path = slot(2).replace("WBP_AwayMissionLoadout_C_7", "WBP_CombatHeroLoadout_C_7")
+        label = self.M.slot_label(path)
+        self.assertIn("Combat slot 2 of 3", label)
+        self.assertNotIn("Team complete", label)
+        self.assertEqual(self.lua.globals().name_reads, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

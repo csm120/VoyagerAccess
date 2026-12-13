@@ -249,6 +249,13 @@ function M.culture_changed()
     checked_at = false
 end
 
+-- The game's language code ("de"), "en" for English; for caches of the
+-- game's own text kept per language (awaymission's ability descriptions).
+function M.code()
+    current()
+    return code_now or "en"
+end
+
 -- Development: the language in use and how many phrases it has.
 function M.status()
     local d = current()

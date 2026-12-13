@@ -1,5 +1,11 @@
 # New in Voyager Access
 
+## Saturday December 12th 2026, evening
+
+Version 0.4.24
+
+- New: in a battle's hero setup, the list of heroes to choose from now says what each hero's combat ability does, like "Tuvok, rank 1. Ability: Coordinated Attack: Fires two simultaneous phaser salvos, dealing increased damage. 20 second cooldown, 3 of 6." Before, the list said only the ability's name. It works in every language the game has.
+
 ## Saturday December 12th 2026
 
 Version 0.4.23

@@ -58,9 +58,104 @@ local function loadout()
     return first
 end
 
+-- What a ship combat ability does, by its name, from the ability's own class
+-- (BP_ExtAbility*, native STVSpaceCombatExtAbility: AbilityName and
+-- GetAbilityDescription(bIncludeName)). The battle list's card shows only the
+-- name (Casey, 2026-12-12: "see abilities but not what they do"). All 33
+-- default objects were loaded on the battle hero list in his running game and
+-- each answered GetAbilityDescription(false), "Halts the enemy ship while
+-- increasing your damage output. 24 second cooldown." (probe, 2026-12-12).
+-- A bool is all that is passed: never a struct read off a widget (the
+-- GetHeroAbilityDescription crash below). Class names from dumps\assets.txt,
+-- build 27110630; the name is matched because a class name is not the
+-- ability's (MaxShieldCharge is "Shield Overcharge").
+local ABILITY_CLASSES = { "AddHolographicDistraction", "AntiBorgTorpedo", "AssaultFormation",
+    "AtAllCost", "Boarding", "BorgOverdrive", "Carey", "CommandingAttack", "EmergencyRepairs",
+    "EvasiveManuever", "HackShieldArturis", "HackShieldFreq", "Hibernation", "InfiltrateDefences",
+    "Inspection", "InspiringOrders", "KazonManeuver", "MaquisAttack", "MaquisManeuver",
+    "MarlaCharge", "MaxShieldCharge", "OverchargeWeapons", "PhaserDoubleDamage", "PollutingTorpedo",
+    "QMischief", "RomulanCloak", "RousingSpeech", "SplashTorpedo", "SplashTorpedo_Borg",
+    "TelepathicAttack", "VerteronBeam", "VidiianForcefield", "WarpcoreOvercharge" }
+-- Kept per language (Fable review: "Inspection" is the same word in French).
+-- A name with no description is not looked for again for MISS_WAIT seconds
+-- (a slot reads every picker, each a pass over 33 classes), and a class
+-- loaded later is still found after that.
+local ability_desc_cache, ability_miss, ability_lang = {}, {}, nil
+local MISS_WAIT = 5
+local function ability_description(name)
+    if name == "" then return "" end
+    local okl, lang = pcall(function() return require("tr").code() end)
+    lang = okl and lang or "en"
+    if lang ~= ability_lang then ability_desc_cache, ability_miss, ability_lang = {}, {}, lang end
+    if ability_desc_cache[name] then return ability_desc_cache[name] end
+    local now = os.clock()
+    if ability_miss[name] and now - ability_miss[name] < MISS_WAIT then return "" end
+    -- Every class with the name: names are not unique (GPT review,
+    -- 2026-12-12: SplashTorpedo and SplashTorpedo_Borg are both "Nanoprobe
+    -- Torpedo", 20 and 8 seconds; AtAllCost and MaquisAttack share a name in
+    -- five languages). Two different texts under one name say the name only.
+    local found = nil
+    for _, k in ipairs(ABILITY_CLASSES) do
+        local ok, d = pcall(function()
+            local c = StaticFindObject("/Game/CombatPrototype/Blueprints/ExtAbilities/BP_ExtAbility" .. k
+                .. ".Default__BP_ExtAbility" .. k .. "_C")
+            if not (c and c:IsValid()) then error("not loaded") end
+            if plain(c.AbilityName:ToString()) ~= name then return nil end
+            return plain(c:GetAbilityDescription(false):ToString())
+        end)
+        -- A class that failed to answer or is not loaded may share the name:
+        -- nothing is settled or kept (GPT re-reviews, 2026-12-12).
+        if not ok then found = false; break end
+        if d then
+            if found and found ~= d then found = false; break end
+            found = d
+        end
+    end
+    -- The game's strings are formats ("{CooldownTime} second cooldown"); one
+    -- left unfilled is not said (Fable review).
+    if found and found ~= "" and not found:find("{", 1, true) then
+        ability_desc_cache[name] = found
+        return found
+    end
+    ability_miss[name] = now
+    return ""
+end
+
+-- A hero's own ability, by the hero's id (the list button's native
+-- STVHeroSelectionButton.CurrentCharacter, "Char_Tuvok"): STVHeroManager:
+-- GetHeroAbility(FName) gives the ability's default object (VM, 2026-12-12:
+-- all six heroes of a battle list answered, Char_Tuvok PhaserDoubleDamage;
+-- an unknown id an invalid object). Only an FName made here is passed.
+-- nil when the game gives nothing, so the name lookup is tried.
+local hero_desc_cache, hero_desc_lang = {}, nil
+local function hero_ability_description(id)
+    if type(id) ~= "string" or id == "" or id == "None" then return nil end
+    local okl, lang = pcall(function() return require("tr").code() end)
+    lang = okl and lang or "en"
+    if lang ~= hero_desc_lang then hero_desc_cache, hero_desc_lang = {}, lang end
+    local hit = hero_desc_cache[id]
+    if type(hit) == "string" then return hit end
+    local now = os.clock()
+    -- A miss is asked again after MISS_WAIT seconds (GPT re-review).
+    if type(hit) == "number" and now - hit < MISS_WAIT then return nil end
+    local ok, d = pcall(function()
+        local hm = FindFirstOf("STVHeroManager")
+        if not (hm and hm:IsValid()) then return nil end
+        local a = hm:GetHeroAbility(FName(id))
+        if not (a and a:IsValid()) then return nil end
+        return plain(a:GetAbilityDescription(false):ToString())
+    end)
+    if ok and d and d ~= "" and not d:find("{", 1, true) then
+        hero_desc_cache[id] = d
+        return d
+    end
+    hero_desc_cache[id] = now
+    return nil
+end
+
 -- "Tom Paris, level 1, Pilot. Command 21, Engineering 11, Medicine 17", or
 -- nil when the plaque shows no hero.
-local function plaque_text(plaque)
+local function plaque_text(plaque, hero_id)
     if not (plaque and plaque:IsValid() and screen.shown(plaque)) then return nil end
     local name = plain(text_of(plaque.HeroNameText))
     -- An empty combat slot's plaque counts as shown with its placeholder
@@ -111,17 +206,41 @@ local function plaque_text(plaque)
         local okp, parts = pcall(function() return require("rooms").parts_of(plaque) end)
         for _, field in ipairs({ "AbilityText", "AbilityTextBlock" }) do
             local okd, d = pcall(function() return plain(text_of(okp and parts[field])) end)
-            if okd and d ~= "" and not d:find("^Text Block") and desc == "" then desc = d end
+            -- An unfilled "{...}" format is not said (GPT re-review).
+            if okd and d ~= "" and not d:find("^Text Block") and not d:find("{", 1, true) and desc == "" then desc = d end
         end
         -- NEVER STVHeroManager.GetHeroAbilityDescription(plaque.MyHero):
         -- passing that 0x260-byte FSTVDialogCharacter from Lua crashed the
         -- game the moment the battle hero list opened (VM, 2026-12-12,
         -- access violation inside the game's function called by UE4SS).
-        -- The list's card shows only the name, and so says only the name.
+        -- The list's card shows only the name; what it does comes from the
+        -- hero's own ability (hero_ability_description), else from the one
+        -- class with that name (ability_description).
         if desc == ability then desc = "" end
+        if desc == "" then
+            desc = hero_ability_description(hero_id) or ability_description(ability)
+            -- Asked without the name, two Spanish texts still begin with
+            -- another name for it ("Ataque Psíquico: ..." under the card's
+            -- "Ataque telepático", GPT re-review): a short lead-in before a
+            -- colon is dropped, so the card's name is said once.
+            -- Japanese has one too, with a full-width colon and no space
+            -- ("完全シールド分析：", GPT second re-review). 50 characters,
+            -- not bytes.
+            local lead, rest = desc:match("^([^:%.!?]+):%s+(.+)$")
+            if not lead then lead, rest = desc:match("^(.-)：%s*(.+)$") end
+            local n = lead and utf8.len(lead)
+            -- "。" by plain find: in a [set] its three bytes match most
+            -- Japanese letters.
+            if lead and lead ~= "" and n and n <= 50 and not lead:find("[%.!?]")
+                and not lead:find("。", 1, true) and lead ~= ability then
+                desc = rest
+            end
+        end
     end
     if desc ~= "" then
-        if ability ~= "" and not desc:find(ability, 1, true) then desc = ability .. ": " .. desc end
+        -- Named first unless the description starts with the name (one that
+        -- used it mid-sentence lost it, Fable review, 2026-12-12).
+        if ability ~= "" and desc:sub(1, #ability) ~= ability then desc = ability .. ": " .. desc end
         parts[#parts + 1] = "Ability: " .. desc
     elseif ability ~= "" and (battle or screen.shown(sheet.AbilityName)) then
         parts[#parts + 1] = "Ability: " .. ability
@@ -310,14 +429,19 @@ function M.slot_label(path)
         -- Mission (the loadout closed before the mod read the key); with a
         -- slot empty, Enter on a filled slot opens its hero list. Said on
         -- every filled slot of a full team, since the start cannot be undone.
-        local full = true
-        pcall(function()
-            L.HeroPickers:ForEach(function(_, e)
-                local p = e:get()
-                if slot_shown(p) and not plaque_text(p.HeroPlaque) then full = false end
+        -- Only an away team is checked: a combat slot read every plaque for
+        -- nothing (GPT second re-review, 2026-12-12).
+        local away = path:find("WBP_AwayMissionLoadout_C", 1, true) ~= nil
+        local full = away
+        if away then
+            pcall(function()
+                L.HeroPickers:ForEach(function(_, e)
+                    local p = e:get()
+                    if slot_shown(p) and not plaque_text(p.HeroPlaque) then full = false end
+                end)
             end)
-        end)
-        if full and path:find("WBP_AwayMissionLoadout_C", 1, true) then
+        end
+        if full then
             return head .. ": " .. (hero:gsub("%.?%s*$", "")) .. ". Team complete" .. ". Enter starts the mission" .. "."
         end
         return head .. ": " .. hero
@@ -433,7 +557,10 @@ function M.hero_label(path)
     local b = StaticFindObject(path)
     if not (b and b:IsValid()) then return nil end
     local ok, plaque = pcall(function() return b.HeroPlaque end)
-    local text = ok and plaque_text(plaque) or nil
+    -- The hero's id, for the battle list's ability description (native
+    -- field of STVHeroSelectionButton).
+    local okh, hero_id = pcall(function() return b.CurrentCharacter:ToString() end)
+    local text = ok and plaque_text(plaque, okh and hero_id or nil) or nil
     if not text then return nil end
     -- Its place in the list, and whether a slot already has this hero
     -- (Kes was offered with no word that she was on the team, 2026-10-14).
