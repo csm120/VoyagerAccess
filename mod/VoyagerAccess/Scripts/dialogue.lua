@@ -127,12 +127,14 @@ end
 -- arrows said the location panel instead of the narration (VM, 2026-10-26).
 local window_said = nil
 local said_in = nil   -- the window window_said belongs to (Fable review)
-local function speak_story(text)
+local function speak_story(text, queued)
     last_spoken = text
     window_said, said_in = text, window_path
     push(text)
     print("[VoyagerAccess] dialogue: " .. text .. "\n")
-    speech.say_story(text)
+    -- Queued: a card's added paragraph after the part still being read
+    -- (Fable, 2026-12-14: said as a story it cut off the card's start).
+    if queued then speech.say(text, false) else speech.say_story(text) end
 end
 
 -- Story cards ("Into the Badlands") are a popup inside the dialogue window,
@@ -163,9 +165,126 @@ end
 -- the card was not shown yet when the window opened, and a card with no
 -- dialogue line gets no later event. read_popup says nothing for a card
 -- read already.
+-- A card on its own, with no conversation window around it: the ending's
+-- crew cards ("Captain of the Protostar", one per crew member after the
+-- Admiral's Log, STVSequentialStoryPart_StoryPopup). Only "CONTINUE" was
+-- said, card after card, and Enter seemed to do nothing (Casey's play,
+-- 2026-12-14). Each Continue brings a new card; the same card focused
+-- again (Up or Down) says only its button.
+-- A card's text also grows while it is up: Continue adds the next paragraph
+-- to the same card ("Captain of the Protostar" had one sentence, then five,
+-- Casey's play, 2026-12-14). Watched every 300 ms while the card is shown;
+-- only the added part is said, and the watch ends with the card.
+-- The card's parts are found by name through the widget tree, not read as
+-- c.PopupText: a Blueprint widget's field read crashed the game when its
+-- class was reloaded (rooms.parts_of, 2026-11-30; GPT, 2026-12-14). What
+-- was said is kept for each card's path until the card is gone: a new card
+-- is read in full even with the same words, and a card focused again or
+-- grown says only what was added (GPT re-review: only the last card was
+-- remembered).
+local lone_said = {}
+local lone_count = 0
+local lone_gen = 0
+local function card_text(c)
+    local title, body = "", ""
+    local parts = require("rooms").parts_of(c)
+    pcall(function() title = plain(parts.PopUpTitleText:GetText():ToString()) end)
+    pcall(function() body = plain(parts.PopupText:GetText():ToString()) end)
+    local sep = title:match("[%.!?]$") and " " or ". "
+    return (title ~= "" and title .. sep or "") .. body, body
+end
+-- What a card said is kept by its path and its object (GetAddress): a new
+-- card object made at an old path is read in full (GPT final review).
+local function card_key(cp, c)
+    local ok, a = pcall(function() return c:GetAddress() end)
+    return cp .. "@" .. tostring(ok and a or "")
+end
+local function forget(key)
+    if lone_said[key] then
+        lone_said[key] = nil
+        lone_count = lone_count - 1
+    end
+end
+-- Says what the card has that was not said yet: "said", "same", or "empty"
+-- (no text yet: the watch reads it, and says Continue, when it comes).
+local function say_new(key, c)
+    local card, body = card_text(c)
+    if body == "" then return "empty" end
+    local before = lone_said[key]
+    if card == before then return "same" end
+    if not before then
+        lone_count = lone_count + 1
+        if lone_count > 64 then lone_said, lone_count = {}, 1 end
+    end
+    lone_said[key] = card
+    if before and card:sub(1, #before) == before then
+        local added = card:sub(#before + 1):gsub("^[ \t\r\n]+", "")
+        if added == "" then return "same" end
+        speak_story(added, true)
+    else
+        speak_story(card)
+    end
+    return "said"
+end
+-- True when speech really said "Continue" just now: it drops the same line
+-- said again within 2 s, as after the last card's Continue (GPT final).
+local function said_continue(since)
+    local rec = speech.recent
+    if type(rec) ~= "table" then return true end
+    local r = rec[#rec]
+    return r ~= nil and r.text == "Continue" and (r.at or 0) >= since
+end
+-- Ended when the card is gone, not by one look with the card hidden (a fade
+-- between paragraphs; Fable, 2026-12-14); once another card is focused it
+-- only waits, slower and silent, to forget this card when it is gone.
+-- Judged by screen.shown, not IsInViewport (unproven for a lone card and
+-- false for some of this game's windows; Fable re-review). A card still
+-- without text after about a second says its button, so it is never silent;
+-- its text, when it comes, is then not followed by Continue again.
+local function watch_lone_card(cp, key, gen, waiting, fell_back)
+    ExecuteInGameThreadWithDelay(gen == lone_gen and 300 or 1000, function()
+        local c = StaticFindObject(cp)
+        if not (c and c:IsValid()) or card_key(cp, c) ~= key then
+            forget(key)
+            return
+        end
+        if gen == lone_gen then
+            local oks, up = pcall(function() return screen.shown(c) end)
+            if oks and up then
+                local r = say_new(key, c)
+                if r == "said" then
+                    if not fell_back then speech.say("Continue", false) end
+                    waiting, fell_back = nil, nil
+                elseif r == "empty" and waiting then
+                    waiting = waiting - 1
+                    if waiting <= 0 then
+                        local t0 = os.clock()
+                        speech.say("Continue", false)
+                        waiting, fell_back = nil, said_continue(t0)
+                    end
+                end
+            end
+        end
+        watch_lone_card(cp, key, gen, waiting, fell_back)
+    end)
+end
+local function lone_card(cp)
+    local c = StaticFindObject(cp)
+    if not (c and c:IsValid()) then return end
+    local key = card_key(cp, c)
+    local r = say_new(key, c)
+    if r ~= "empty" then speech.say("Continue", false) end
+    lone_gen = lone_gen + 1
+    watch_lone_card(cp, key, lone_gen, r == "empty" and 3 or nil)
+end
+
 function M.card_focused(path)
     local wp = path:match("^(.-)%.WidgetTree_%d+%.WBP_Dialogue_Popup%.")
-    if not wp then return end
+    if not wp then
+        local cp = path:match("^(.-%.WBP_Dialogue_Popup_C_%d+)%.WidgetTree_%d+%.ContinueButtonStory$")
+        if cp then lone_card(cp) end
+        return
+    end
     local w = StaticFindObject(wp)
     if not (w and w:IsValid() and screen.shown(w)) then return end
     window_path = wp

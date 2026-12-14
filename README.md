@@ -91,7 +91,7 @@ Dialogue and cutscenes:
 
 1. Enter continues. If the game holds a line for a moment in the story, Enter says "The line has not moved on yet." When the game stalls just as you press Enter and ignores it, Voyager Access presses again for you. When choices appear, Up and Down Arrow move between them and Enter picks one. A major decision, which the game wants held down, is held for you.
 2. Shift+Enter skips ahead in a dialogue, or skips a cutscene. When Enter starts a cutscene, you hear "Cutscene. Shift+Enter skips it." A story card, like "Into the Badlands", has nothing to skip to, so there Shift+Enter just reminds you that Enter continues.
-3. Narration over a scene, like the start of a new campaign or a Q Trial, is read a line at a time. Shift+Enter skips it.
+3. Narration over a scene: the openings of a new campaign or a Q Trial are voiced in the game, so Voyager Access stays quiet and R repeats the last line. An ending's Admiral's Log has no voice, so it is read a line at a time, and then each crew member's card is read with its title and text, followed by "Continue". Shift+Enter skips a scene.
 
 Ship view:
 

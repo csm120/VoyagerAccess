@@ -1,5 +1,12 @@
 # New in Voyager Access
 
+## Monday December 14th 2026
+
+Version 0.4.27
+
+- New: the game's endings are read. The Admiral's Log typed over the final scene is said line by line, and each crew member's card after it ("Captain of the Protostar" and the rest) is said with its title and text, then "Continue". Before, the log was silent and the cards said only "CONTINUE". R repeats the last log line.
+- Q's voiced openings stay unspoken as before, since you hear them in the game's own voice; R still repeats their lines.
+
 ## Sunday December 13th 2026, later
 
 Version 0.4.26

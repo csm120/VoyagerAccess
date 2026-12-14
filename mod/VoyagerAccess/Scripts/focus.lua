@@ -2581,7 +2581,9 @@ local function poll()
     end
     -- A story card's Continue: dialogue.lua says "Continue" after the card.
     -- A card its window's events missed is read now (dialogue.card_focused).
-    if path:find("WBP_Dialogue_Popup%.WidgetTree_%d+%.ContinueButtonStory$") then
+    -- A card on its own (the ending's crew cards) is read there too.
+    if path:find("WBP_Dialogue_Popup%.WidgetTree_%d+%.ContinueButtonStory$")
+        or path:find("WBP_Dialogue_Popup_C_%d+%.WidgetTree_%d+%.ContinueButtonStory$") then
         pcall(function() require("dialogue").card_focused(path) end)
         return
     end
