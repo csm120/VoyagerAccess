@@ -3353,6 +3353,31 @@ local function activate()
         end)
     end
     print("[VoyagerAccess] enter: clicking " .. tostring(current) .. "\n")
+    -- Leave Sector's STAY FOR NOW hides the window without any close event
+    -- the mod hooks (it stays, out of the viewport), and the click said
+    -- nothing (Casey's play, 2026-12-14; VM). The view again, as a window
+    -- button that closes its window does, unless a key or a view came.
+    local leave_win = current:find("%.CancelButton$") and current:match("^(.-WBP_LeaveSector_C_%d+)%.")
+    if leave_win then
+        -- Tab and the game's keys count too (press_count; GPT review,
+        -- 2026-12-14).
+        local key_at, press_at, clicked_at = require("keys").key_count, require("keys").press_count, os.clock()
+        ExecuteInGameThreadWithDelay(600, function()
+            pcall(function()
+                local keys = require("keys")
+                if keys.key_count ~= key_at or keys.press_count ~= press_at then return end
+                local w = StaticFindObject(leave_win)
+                if w and w:IsValid() and w:IsInViewport() and require("screen").shown(w) then return end
+                local help = require("help")
+                if (help.view_said_at or -100) >= clicked_at then return end
+                print("[VoyagerAccess] enter: Leave Sector closed, view again\n")
+                -- Checked again just before the line (GPT re-review).
+                help.view_again(function()
+                    return keys.key_count == key_at and keys.press_count == press_at
+                end)
+            end)
+        end)
+    end
     local okar, arl = pcall(M.auto_resolve_line, current, b)
     if okar and arl then speech.say(arl, true) end
     -- Resume in the pause menu: the view is said again, as the game shows

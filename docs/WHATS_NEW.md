@@ -1,5 +1,16 @@
 # New in Voyager Access
 
+## Monday December 14th 2026, later
+
+Version 0.4.28
+
+- Fixed: in Q Trials events, you can choose a hero again. Since the game's Patch 2.3, Left and Right said a hero but the game kept No hero, so nobody went and no hero gained experience. Left and Right now choose No hero or a hero free to go, and Enter sends that one; if that hero can no longer go, Enter says so and sends no one. The option itself now says the hero who will go with that hero's chances; before, it said "No hero" with the best hero's chances, which is what the game's bar shows.
+- Fixed: each Left or Right on an event's hero says one line. The first one used to say "No hero" before the hero you moved to.
+- Fixed: the J room list gives empty building space side by side on a deck as one entry with its width, not one entry per space. Opening the list while you are on one of those spaces leaves you on that space.
+- Fixed: on the Q Trials sector reward screen, the arrows say the rewards. Every key had said "Loading, please wait."
+- Fixed: Enter on Leave Sector's Stay for now says where you are. It had said nothing.
+- Fixed: a very short key press that bounces, coming down again a few hundredths of a second after it was let go, no longer counts as a second press for Voyager Access. The game itself still gets both. One Enter had chosen an answer in a conversation that opened right after it, which left a trip stuck.
+
 ## Monday December 14th 2026
 
 Version 0.4.27

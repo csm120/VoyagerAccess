@@ -103,8 +103,16 @@ end
 -- hooks that function and, when an event opens, sweeps the mouse down the
 -- option list once; whichever option IsHovered gets the weights.
 local captured = {}   -- key_of(button) -> { {outcome, weight}, ... }
--- option key -> { name, at }: the hero picked by Left and Right while the
--- game's selection is dropped; cleared with each new event reading.
+-- option key -> { name } or { none = true }: the hero Enter sends on that
+-- option, set by Left and Right, or by the option's first reading to the
+-- hero it named (so a game move before the first key does not shift the
+-- step; GPT review, 2026-12-14). It does not expire: the option line names
+-- it, so Enter must send it however long the player took (GPT and Fable
+-- review, 2026-12-14: a 120 s limit sent No hero after "Hero: Maxwell
+-- Burke"). A refused hero or an arrow on a row with fewer than two
+-- portraits (or no free hero) stores { none = true } after "No hero" is
+-- said, so a row that comes back sends No hero, not the old pick (GPT
+-- reviews 5 to 7, 2026-12-14). Cleared with each new event reading.
 local picked = {}
 local hooked = false
 -- The button and its wording: a button object reused for another option
@@ -133,10 +141,10 @@ end
 -- The game's own move of an option's hero selection (native
 -- NavigateHeroes, which sets CurrentSelectedHero): the hero is read when it
 -- has happened, not after a fixed 150 ms (firefly82's review, 2026-10-20).
--- The hook itself says the hero, whatever moved it: the game acts on Left
--- and Right before or after the mod reads the same key from keys.txt, and
--- pairing the two by a 0.3 s window was a guess (firefly82's review,
--- 2026-10-21). A native function, so it is hooked when the mod starts.
+-- Since 0.4.28 the hook speaks only on an option with fewer than two hero
+-- choices; elsewhere the mod's own step speaks (say_hero, M.hero_step),
+-- since Patch 2.3's game does not move its selection. A native function,
+-- so it is hooked when the mod starts.
 local NAV_HOOK = "/Script/STVoyager.STVPOIEventSelectableOptionButton:NavigateHeroes"
 local nav_hooked = false
 local nav_at = -100   -- os.clock() of the game's last NavigateHeroes
@@ -585,47 +593,70 @@ local function hero_skills(list, i)
     return { skill = list[i].none and 0 or (tonumber(list[i].value) or 0), best = best }
 end
 
--- The hero the option will send: its CurrentSelectedHero (0-based into its
--- portraits, 0 being No hero). The game moves it itself with Left and
--- Right (the option's DoCustomNavigation), and Enter on the option sends
--- it. It starts on the available hero with the highest skill, the one
--- whose chances the option's bar shows. A mod count of its own drifted
--- from the game's after seven Lefts and the wrong hero went; clicking a
--- portrait from script changed nothing (VM, 2026-10-19; superseded
--- 2026-10-21: HandleButtonClicked on a portrait sends the team with that
--- hero, used by M.enter after a dropped selection). Index into
--- heroes_of(b), or nil.
+-- The game's own selection on the option: its CurrentSelectedHero (0-based
+-- into its portraits, 0 being No hero; -1 when dropped), which Enter on the
+-- option sends. Before Patch 2.3 the game moved it with Left and Right and
+-- started on the best hero; in 2.3 it stays on No hero and the mod's pick
+-- (resolved, M.enter) is sent by pressing the portrait
+-- (HandleButtonClicked, 2026-10-21). Index into heroes_of(b), or nil.
 local function selected(b, list)
     local ok, s = pcall(function() return b.CurrentSelectedHero end)
     if ok and type(s) == "number" and list[s + 1] then return s + 1 end
     return nil
 end
 
--- The hero selected on option b for chances(), once the player has moved
--- the selection (before that, the option's own bar is the game's), or nil.
+-- The index in list of the pick pk (see picked), or nil.
+local function picked_index(list, pk)
+    if not pk then return nil end
+    for i, h in ipairs(list) do
+        if (pk.none and h.none) or (not pk.none and not h.none and h.name == pk.name) then return i end
+    end
+    return nil
+end
+
+-- The hero Enter will send on option b: the pick, else the game's
+-- selection, else (selection dropped, -1) No hero, as the screen shows.
+-- One answer for the option line, its chances and Enter. Index into list.
+local function resolved(b, list)
+    local i = picked_index(list, picked[key_of(b)]) or selected(b, list)
+    if i or #list < 2 then return i end
+    for j, h in ipairs(list) do if h.none then return j end end
+    return nil
+end
+
+-- Before any key too: the game's bar showed the best hero's chances while
+-- its selection, and so Enter, was No hero (Patch 2.3; VM, 2026-12-14). The
+-- chances follow what Enter will send, a dropped selection included (GPT
+-- review, 2026-12-14: -1 gave the best hero's chances under "No hero").
 local function chosen_hero(b)
-    if not chosen[key_of(b)] then return nil end
     local list = heroes_of(b)
-    local i = selected(b, list)
+    local i = resolved(b, list)
     if not i then return nil end
     return hero_skills(list, i)
 end
 
--- Left and Right on an option with heroes: the game moves its selection,
--- and the mod says the hero it moved to with that hero's chances, the bar a
--- sighted player sees with the mouse on that portrait (20% good with No
--- hero, 30% with Chakotay; VM, 2026-10-19). True when it handled the key.
--- The hero now selected on the option at path, said when the game has
--- moved it (NavigateHeroes, hooked above). Only for the option that has
--- focus, so a selection the game sets up by itself while building the
--- event is not read over the option's own reading.
+-- The game's own move of an option's hero (NavigateHeroes, hooked above),
+-- said only where the mod does not step the heroes itself: an option with
+-- fewer than two hero choices. Where there are choices, the key's own step
+-- (M.hero_step) speaks, since Patch 2.3's game does not move its
+-- selection. Only for the option that has focus, so a selection the game
+-- sets up by itself while building the event is not read over the option's
+-- own reading.
 say_hero = function(path)
     local b = StaticFindObject(path)
     if not (b and b:IsValid() and b:GetClass():GetFName():ToString() == "WBP_POISelectableOption_C") then return end
     local cur = require("focus").current_path()
     if not (cur and (cur == path or cur:sub(1, #path + 1) == path .. ".")) then return end
-    chosen[key_of(b)] = true
+    -- Left and Right said the mod's own pick (hero_step); the game's move
+    -- of its selection, when it makes one, is not said over it.
+    if picked[key_of(b)] then return end
     local now = heroes_of(b)
+    -- An option with heroes to choose: the key's own step (hero_step)
+    -- speaks. The game's move came first and said its unchanged No hero,
+    -- cut off at once by the hero the key chose (VM and Casey's play,
+    -- 2026-12-14).
+    if #now >= 2 then return end
+    chosen[key_of(b)] = true
     local i = selected(b, now)
     -- No portrait selected (-1): the game dropped a fatigued hero by
     -- itself and Left and Right then moved nothing; the key was
@@ -645,14 +676,26 @@ say_hero = function(path)
     speech.say(text .. ". " .. i .. " of " .. #now, true)
 end
 
--- Left and Right on an option with heroes: the game moves its selection
--- itself and the hook above says it; the key is only taken here, so it
--- does not also move focus. True when it handled the key.
+-- Left and Right on an option with heroes: the mod steps its own pick
+-- through No hero and the heroes free to go and says each with its chances,
+-- the bar a sighted player sees with the mouse on that portrait (20% good
+-- with No hero, 30% with Chakotay; VM, 2026-10-19). Enter sends the pick
+-- (M.enter). True when it handled the key.
 function M.hero_step(path, dir)
     local b = path and StaticFindObject(path)
     if not (b and b:IsValid() and b:GetClass():GetFName():ToString() == "WBP_POISelectableOption_C") then return false end
     local list = heroes_of(b)
-    if #list < 2 then return false end
+    if #list < 2 then
+        -- After a short-row refusal the No hero pick kept say_hero quiet,
+        -- so the arrows said nothing (GPT sixth review, 2026-12-14).
+        -- Any pick on a short row becomes No hero, said: a hero pick kept
+        -- silently was sent once the row came back (GPT seventh review).
+        local k = key_of(b)
+        if not picked[k] then return false end
+        picked[k] = { none = true }
+        speech.say("No hero", true)
+        return true
+    end
     chosen[key_of(b)] = true
     -- The game dropped its selection (-1, after taking away a fatigued
     -- hero) and Left and Right then move nothing, while a sighted player can
@@ -660,20 +703,35 @@ function M.hero_step(path, dir)
     -- (Edible Flora, Q Trial, VM, 2026-10-21: Tom Paris and the Doctor
     -- fatigued, Kes free, only "No hero" was heard). Here Left and Right go
     -- through the heroes who can go, and Enter presses that portrait.
-    if not selected(b, list) then
+    -- Always, not only when the selection is dropped: in Patch 2.3 the
+    -- game's selection stayed on No hero with free heroes and Left and Right
+    -- moved nothing, so every event went without a hero and its XP
+    -- (Casey's Q Trial, Class E Planet, 2026-12-14).
+    do
         local free = {}
         for i, h in ipairs(list) do
             if not h.none and h.usable and not h.tired then free[#free + 1] = i end
         end
-        if #free == 0 then speech.say("No hero", true) return true end
         local k = key_of(b)
+        -- No one free: No hero, recorded as the pick so Enter sends what
+        -- was said (GPT third review, 2026-12-14).
+        if #free == 0 then
+            picked[k] = { none = true }
+            speech.say("No hero", true)
+            return true
+        end
         -- No hero comes first, as in the game's own row: without it, one
         -- Right was a hero for good, and Left stopped at the first hero
         -- (Abandoned Vessel, Q Trials, VM, 2026-10-21).
         local at = 0
         local was = picked[k]
+        if not was then
+            -- Start from the game's own selection, a hero it chose itself.
+            local g = selected(b, list)
+            if g and not list[g].none then was = { name = list[g].name } end
+        end
         for n, i in ipairs(free) do
-            if was and list[i].name == was.name then at = n end
+            if was and not was.none and list[i].name == was.name then at = n end
         end
         at = at + dir
         if at < 0 then at = 0 elseif at > #free then at = #free end
@@ -685,64 +743,103 @@ function M.hero_step(path, dir)
             return c and (text .. ". " .. c) or text
         end
         if at == 0 then
-            picked[k] = nil
+            picked[k] = { none = true }
             local none_i = nil
             for i, h in ipairs(list) do if h.none then none_i = i end end
             speech.say(with_chances("No hero", none_i) .. ". 1 of " .. (#free + 1), true)
             return true
         end
-        -- By name and with the time: an index or an old pick could name
-        -- another hero in a later event (GPT review, 2026-10-21).
-        picked[k] = { name = list[free[at]].name, at = os.clock() }
+        -- By name: an index could name another hero in a later event (GPT
+        -- review, 2026-10-21); picks are cleared with each event reading.
+        picked[k] = { name = list[free[at]].name }
         speech.say(with_chances(hero_text(list[free[at]], o and attribute_of(o)), free[at]) .. ". " .. (at + 1) .. " of " .. (#free + 1), true)
         return true
     end
-    pcall(ensure_nav_hook)
-    -- When the game reports no move around this key (the hook missing, or
-    -- no NavigateHeroes at the end of the hero row), the hero is read here
-    -- once, as 0.3.67 did: Left and Right said nothing at all otherwise
-    -- (review of firefly82's patch, 2026-10-21). The game may act on the
-    -- key before keys.lua reads it, so a move up to 0.7 s around the key
-    -- counts.
-    ExecuteInGameThreadWithDelay(400, function()
-        if os.clock() - nav_at > 0.7 then
-            if not nav_hooked then print("[VoyagerAccess] events: hero hook missing, read after the key\n") end
-            pcall(say_hero, path)
-        end
-    end)
-    return true
 end
 
--- Enter on an option: the game sends the selected hero itself. A hero the
--- game will not take (fatigued) is said instead of sending nothing. True
--- when it handled the key.
+-- Enter on an option: the hero the option named goes. When that is the
+-- game's own selection the game's click sends it; otherwise its portrait is
+-- pressed. A hero who cannot go (fatigued, unavailable, or the press failed)
+-- is said instead, with who goes now. True when it handled the key.
 function M.enter(b, path)
     local list = heroes_of(b)
-    if #list < 2 then return false end
-    local i = selected(b, list)
-    -- A hero picked by Left and Right while the game's selection was
-    -- dropped: pressing the portrait sends the team with that hero, as a
-    -- click does (hero_step).
     local k = key_of(b)
-    local pk = not i and picked[k]
-    if pk and os.clock() - pk.at < 120 then
-        for _, h in ipairs(list) do
-            if h.name == pk.name and not h.none and h.usable and not h.tired then
-                picked[k] = nil
-                print("[VoyagerAccess] events: sending " .. h.name .. " by the portrait\n")
-                local ok = pcall(function() h.button:HandleButtonClicked() end)
-                if ok then return true end
-                print("[VoyagerAccess] events: the portrait press failed\n")
-                return false
-            end
+    -- The pick named on the option is sent, or Enter is kept and the
+    -- player told: falling through to the option's own click sent the
+    -- game's selection after "Hero: X" was said (GPT and Fable review,
+    -- 2026-12-14). The pick is dropped, so the option then names what the
+    -- game would send.
+    local function refuse(name)
+        picked[k] = nil
+        print("[VoyagerAccess] events: could not send " .. name .. "\n")
+        speech.say(require("tr").fill("{s} is not available for this", name == "No hero" and require("tr").word("No hero") or name), true)
+        -- Then who goes now, kept as the pick: a second Enter sent the
+        -- game's selection with nothing said (Fable re-review, 2026-12-14).
+        -- Fewer than two portraits: no choice left to make, so No hero is
+        -- said and the next Enter is the game's while the row stays short
+        -- (GPT and Fable fourth review, 2026-12-14: a kept hero pick refused
+        -- every Enter for good).
+        -- Kept as a No hero pick: the row back with a hero selected sent
+        -- that hero unsaid (GPT fifth review).
+        if #list < 2 then
+            picked[k] = { none = true }
+            speech.say("No hero", false)
+            return true
         end
+        local g = resolved(b, list)
+        local h = g and list[g]
+        local same = h and ((h.none and name == "No hero") or (not h.none and h.name == name))
+        if h and not same then
+            picked[k] = h.none and { none = true } or { name = h.name }
+            speech.say(h.none and "No hero" or ("Hero: " .. h.name), false)
+        else
+            -- No one else to name: the refused choice stays the pick, so
+            -- the next Enter refuses again rather than sending an unsaid
+            -- selection (GPT third review, 2026-12-14).
+            picked[k] = name == "No hero" and { none = true } or { name = name }
+        end
+        return true
+    end
+    -- Fewer than two portraits now: a hero pick cannot be sent (GPT
+    -- re-review, 2026-12-14: the game's click went unsaid).
+    if #list < 2 then
+        local pk = picked[k]
+        if pk and not pk.none then return refuse(pk.name) end
+        return false
+    end
+    local i = selected(b, list)
+    -- The pick (Left and Right, or the hero the option named) differing
+    -- from the game's selection: pressing its portrait sends the team with
+    -- that hero, as a click does.
+    local pk = picked[k]
+    local pi = picked_index(list, pk)
+    -- The pick is the game's own selection already: Enter is the game's.
+    if pi and pi == i then pk = nil end
+    -- No hero picked over a hero the game chose: its No hero portrait.
+    if pk and pk.none then
+        if not pi then return refuse("No hero") end
+        print("[VoyagerAccess] events: sending no hero by the portrait\n")
+        if pcall(function() list[pi].button:HandleButtonClicked() end) then
+            picked[k] = nil
+            return true
+        end
+        return refuse("No hero")
+    end
+    if pk then
+        local h = pi and list[pi]
+        if not (h and h.usable and not h.tired) then return refuse(pk.name) end
+        print("[VoyagerAccess] events: sending " .. h.name .. " by the portrait\n")
+        if pcall(function() h.button:HandleButtonClicked() end) then
+            picked[k] = nil
+            return true
+        end
+        return refuse(h.name)
     end
     picked[k] = nil
     local h = i and list[i]
-    if h and not h.none and not h.usable then
-        speech.say(h.name .. " is not available for this", true)
-        return true
-    end
+    -- Fatigued too: the game's own hero fatigued but still marked
+    -- selectable went through the game's click unsaid (GPT re-review).
+    if h and not h.none and (not h.usable or h.tired) then return refuse(h.name) end
     print("[VoyagerAccess] events: sending " .. (h and h.name or "?") .. "\n")
     return false
 end
@@ -845,8 +942,19 @@ function M.option_label(b)
     local heroes = is_locked(b) and {} or heroes_of(b)
     if #heroes > 1 then
         local skill = o and attribute_of(o)
-        -- The hero the game will send, as its selected portrait shows.
-        local g = selected(b, heroes)
+        -- The hero Enter will send (resolved), kept as the option's pick
+        -- the first time it is said: the first Left or Right steps from
+        -- it, and Enter sends it even if the game moves its selection in
+        -- between (GPT review, 2026-12-14).
+        local k = key_of(b)
+        -- A pick no longer in the row gives way to what is said now: it was
+        -- kept and sent when its portrait came back (GPT re-review,
+        -- 2026-12-14).
+        if picked[k] and not picked_index(heroes, picked[k]) then picked[k] = nil end
+        local g = resolved(b, heroes)
+        if g and not picked[k] then
+            picked[k] = heroes[g].none and { none = true } or { name = heroes[g].name }
+        end
         local h = (g and not heroes[g].none) and ("Hero: " .. heroes[g].name) or "No hero"
         if not chosen[key_of(b)] then h = h .. require("hints").text("hero_lr", ". Left and Right choose another") end
         parts[#parts + 1] = (skill and (require("tr").fill("{s} task", skill) .. ". ") or "") .. h

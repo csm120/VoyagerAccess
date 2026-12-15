@@ -72,6 +72,21 @@ class KeysBeforeTests(unittest.TestCase):
         self.g.run()
         self.assertEqual(self.order(), ["before down", "handler", "after"])
 
+    def test_a_refused_bounce_is_no_game_press(self):
+        # GPT review, 2026-12-14: the input log's bounce line counted as a
+        # game key, so it ended the mod's speech hold.
+        before = self.g.K.press_count
+        self.g.lines = "log:20:13:03.615 Enter down (bounce, not passed to the mod)\n"
+        self.g.run()
+        self.assertEqual(self.g.K.press_count, before)
+
+    def test_a_logged_game_key_is_a_press(self):
+        # Negative twin: a game key in the input log still counts.
+        before = self.g.K.press_count
+        self.g.lines = "log:20:13:03.615 E down\n"
+        self.g.run()
+        self.assertEqual(self.g.K.press_count, before + 1)
+
     def test_not_for_commands_or_log_lines(self):
         # Negative twin: a development command and the helper's notes are no key.
         self.g.lines = "cmd:run\nlog:00:00:01.000 helper: speech took 1 ms\n"

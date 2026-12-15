@@ -276,11 +276,14 @@ class KeyWatcher:
     if pressed since the last read (catches a tap shorter than the poll).
     """
 
-    def __init__(self, key_state, game_in_front):
+    def __init__(self, key_state, game_in_front, clock=time.monotonic):
         self.key_state = key_state
         self.game_in_front = game_in_front
+        self.clock = clock
         self.held = set()
         self.shift_was_down = False
+        self.released = {}   # vk -> (clock() when last seen let go, ms it was held)
+        self.pressed = {}    # vk -> clock() when it was seen going down
 
     def poll(self):
         # F11 too, for Ctrl+F11 (the input log switch), now that the mod's
@@ -297,16 +300,53 @@ class KeyWatcher:
         shift = bool(shift_state & 0x8001) or self.shift_was_down
         self.shift_was_down = bool(shift_state & 0x8000)
         down = {vk for vk, s in states.items() if s & 0x8000}
+        # Intervals rounded to whole milliseconds, not the times: float
+        # seconds, and then each time rounded on its own, made a 40 ms hold
+        # come out under 40 at some start times (GPT third and fourth
+        # review, 2026-12-14).
+        now = self.clock()
+        for vk in self.held - down:
+            self.released[vk] = (now, _ms(now - self.pressed.get(vk, now)))
         if not self.game_in_front():
             self.held = down
             return []
         new = [vk for vk, s in states.items()
                if (s & 0x8000 and vk not in self.held) or (s & 0x0001 and not s & 0x8000)]
+        # A press within BOUNCE_MS of the same key's release is a bounce or
+        # a slip, not a second press: Enter held 16 ms came down again 13 ms
+        # after release and clicked a conversation that opened in between
+        # (Casey's play, 2026-12-14). Polls are 10 ms apart, so the release
+        # time here is late by up to one poll; the margin allows for it.
+        # Only after a short press too: a hand holds a key longer. Casey's
+        # Right held 62 ms, let go 32 ms and pressed again was a real second
+        # press (GPT review, 2026-12-14).
+        # Every physical down and release is recorded, taken or not: a
+        # refused bounce left its press unrecorded, so its release looked
+        # long and a third quick down passed (GPT re-review, 2026-12-14).
+        physical = new
+        new = [vk for vk in physical if not self._bounce(vk, now)]
+        for vk in physical:
+            self.pressed[vk] = now
+            # A tap down and up between two polls: its release is now.
+            if not states[vk] & 0x8000:
+                self.released[vk] = (now, 0)
         self.held = down
         if not new:
             return []
         held = {m for m in CHORD_KEYS if self.key_state(m) & 0x8000}
         return mod_keys(set(new), held, shift)
+
+    def _bounce(self, vk, now):
+        last = self.released.get(vk)
+        if last is None:
+            return False
+        at, held_for = last
+        return _ms(now - at) < BOUNCE_MS and held_for < BOUNCE_HOLD_MS
+
+
+def _ms(seconds):
+    """A time interval in whole milliseconds."""
+    return int(round(seconds * 1000))
 
 
 def mod_keys(new, held_modifiers, shift):
@@ -388,6 +428,13 @@ MOUSE_BUTTONS = {0x201: ("left", True), 0x202: ("left", False), 0x204: ("right",
 WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x200, 0x20A, 0x20E
 
 
+# A key down again within BOUNCE_MS of its own release, after a press of
+# under BOUNCE_HOLD_MS, is a bounce: Enter held 16 ms came down again 13 ms
+# later (Casey's play, 2026-12-14). A longer first press is a hand.
+BOUNCE_MS = 40
+BOUNCE_HOLD_MS = 40
+
+
 class KeyEvents:
     """Turns the keyboard and mouse events Windows reports into the mod's
     key names and into log lines, while the game is in front.
@@ -410,6 +457,7 @@ class KeyEvents:
         self.now = now or (lambda: time.strftime("%H:%M:%S") + ".%03d" % (int(time.time() * 1000) % 1000))
         self.down = {}      # vk -> [event time ms, logged, repeats]
         self.buttons = {}   # button -> event time ms
+        self.released = {}  # vk -> (event time ms of its last release, ms it was held)
         # Windows' own state of a key (GetAsyncKeyState): a modifier whose
         # release never reached the hook was named on every later key
         # ("E down with Ctrl" after Ctrl+F11; Casey's play, 2026-12-01).
@@ -461,10 +509,20 @@ class KeyEvents:
             names = mod_keys({base}, held - {base}, shift) if (base in VK.values() or base == VK_F11) else []
             line = "%s %s down%s%s" % (self.now(), log_name(vk),
                                        (" with " + "+".join(mods)) if mods else "", tag)
+            # A key down again within BOUNCE_MS of its own release, after a
+            # press held under BOUNCE_HOLD_MS, is a bounce: an Enter bounced
+            # 13 ms after a 16 ms press clicked a conversation that opened
+            # in between (Casey's play, 2026-12-14). A longer first press is
+            # a hand (his Right: 62 ms held, 32 ms let go, pressed again).
+            last = self.released.get(vk)
+            if (names and last is not None and 0 <= ms - last[0] < BOUNCE_MS
+                    and last[1] < BOUNCE_HOLD_MS and not injected):
+                return [], line + " (bounce, not passed to the mod)"
             if names:
                 line += " (mod key: %s)" % ",".join(names)
             return names, line
         was = self.down.pop(vk, None)
+        self.released[vk] = (ms, ms - was[0] if was else BOUNCE_HOLD_MS)
         # A key held while switching away is let go outside the game: not
         # logged (GPT review, 2026-10-21).
         if not (was and was[1]) or not front:
@@ -505,6 +563,9 @@ def player_press(names, line):
     cut a room window off, Casey, 2026-10-26), nor the mod's own clicks; the
     mod's keys are sent by name and end it themselves."""
     if names or not line:
+        return False
+    # A bounce the mod refused is no press either (GPT review, 2026-12-14).
+    if "(bounce" in line:
         return False
     # Nor a screen reader's own command: Insert or Caps Lock, alone or held
     # with another key (NVDA+Up to hear a line again would otherwise end the

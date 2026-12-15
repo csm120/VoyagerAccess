@@ -367,6 +367,13 @@ end
 -- reading 1 s after a ring closed (the ship's state hook says a room's new
 -- state itself).
 local stable_view = nil
+-- A view_again with a guard (focus.lua's Stay for now): the guard decides,
+-- just before the line is said, whether it still may be (no newer key), so
+-- the view held back by VIEW_HOLD_MS cannot cut off a newer key's answer
+-- (GPT re-review, 2026-12-14). { fn, view, token }; only for that view and
+-- its own look and that look's retries, used once (no time limit: three
+-- busy retries outlasted 3 s, GPT fifth review).
+local view_guard = nil
 local queued = false
 -- The view the game last said it changed to (view.lua, from the navigation
 -- bar's OnViewChanged), "ship", "system" or "other".
@@ -492,7 +499,7 @@ local say_view   -- below
 -- when the view changed during the wait: with one try, a view checked
 -- during the loading screen was never said after it (demo, VM, and GPT's
 -- review, 2026-10-21). Going back to the view already said cancels a wait.
-local function view_look(attempt)
+local function view_look(attempt, from)
     attempt = attempt or 0
     local v = view_now()
     if v == stable_view then
@@ -504,6 +511,16 @@ local function view_look(attempt)
     pending_view = v
     view_token = view_token + 1
     local mine = view_token
+    -- The guard belongs to its own request: the look pending when
+    -- view_again ran, or the first look after it, and that look's retries
+    -- (from: the token of the look that asked for this retry). Any other
+    -- look (another window opened and closed) drops it (GPT third and
+    -- fourth review, Fable fourth review, 2026-12-14).
+    if view_guard then
+        if not view_guard.token then view_guard.token = mine
+        elseif from and view_guard.token == from then view_guard.token = mine
+        elseif view_guard.token ~= mine then view_guard = nil end
+    end
     local quick = attempt == 0 and v ~= "other" and closed_class and QUICK_CLOSE[closed_class]
         and os.clock() - closed_at < 0.5
     ExecuteInGameThreadWithDelay(quick and QUICK_CLOSE_MS or VIEW_HOLD_MS, function()
@@ -518,14 +535,14 @@ local function view_look(attempt)
             local popups = require("popups")
             if v ~= "other" and os.clock() - (popups.tutorial_closed_at or -100) < 0.8 and attempt < 20 then
                 ExecuteInGameThreadWithDelay(500, function()
-                    if view_token == mine then view_look(attempt + 1) end
+                    if view_token == mine then view_look(attempt + 1, mine) end
                 end)
                 return
             end
             if v ~= "other" and leaving() then
                 if attempt < 20 then
                     ExecuteInGameThreadWithDelay(500, function()
-                        if view_token == mine then view_look(attempt + 1) end
+                        if view_token == mine then view_look(attempt + 1, mine) end
                     end)
                 else
                     -- Said once per view change: leaving() compares the
@@ -535,6 +552,22 @@ local function view_look(attempt)
                     print("[VoyagerAccess] view: " .. tostring(v) .. " not said, the game still looked busy after 20 looks\n")
                 end
                 return
+            end
+            local g = view_guard
+            if g then
+                view_guard = nil
+                if g.token == mine and g.view == v and not g.fn() then
+                    -- The player is in this view and moved on: counted as
+                    -- said, or the next view check (the hidden Leave Sector
+                    -- window destroyed 20 s later) said it out of nowhere
+                    -- (VM and Fable fourth review, 2026-12-14).
+                    stable_view = v
+                    local view = require("view")
+                    -- Only this view's flag: a V pressed during the hold set
+                    -- the other view's (Fable sixth review).
+                    if view.toggled == v then view.toggled = nil end
+                    return
+                end
             end
             say_view(v)
         end)
@@ -595,8 +628,12 @@ end
 
 -- A full-screen view of the mod's own (the tech tree) has closed: the ship
 -- view or map behind it is said even though the game's view never changed.
-function M.view_again()
+function M.view_again(guard)
     stable_view = nil
+    -- A look already pending for this view is the request (its early
+    -- return comes before any claim).
+    view_guard = guard and { fn = guard, view = view_now(),
+        token = (pending_view and pending_view == view_now()) and view_token or nil } or nil
     M.view_check()
 end
 

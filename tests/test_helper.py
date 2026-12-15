@@ -153,7 +153,94 @@ class KeyWatcherTests(unittest.TestCase):
     def setUp(self):
         self.kb = FakeKeyboard()
         self.front = True
-        self.w = KeyWatcher(self.kb, lambda: self.front)
+        # Each poll 100 ms after the last unless a test sets the step.
+        self.t = [0.0]
+        self.step = 0.1
+
+        def clock():
+            self.t[0] += self.step
+            return self.t[0]
+        self.w = KeyWatcher(self.kb, lambda: self.front, clock=clock)
+
+    def test_bounce_after_release_is_not_a_second_press(self):
+        # Casey's play, 2026-12-14: Enter held 16 ms, down again 13 ms after
+        # release; the second press clicked a conversation opening between.
+        self.step = 0.01
+        self.kb.state[VK["enter"]] = DOWN
+        self.assertEqual(self.w.poll(), ["enter"])
+        self.kb.state[VK["enter"]] = 0
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK["enter"]] = DOWN
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK["enter"]] = 0
+        self.w.poll()
+        # A real next press later still counts.
+        self.step = 0.1
+        self.kb.state[VK["enter"]] = DOWN
+        self.assertEqual(self.w.poll(), ["enter"])
+
+    def test_tap_bounce_between_polls_is_not_a_second_press(self):
+        # The same bounce caught only by the "pressed since" bit.
+        self.step = 0.01
+        self.kb.state[VK["enter"]] = DOWN
+        self.w.poll()
+        self.kb.state[VK["enter"]] = 0
+        self.w.poll()
+        self.kb.state[VK["enter"]] = TAPPED
+        self.assertEqual(self.w.poll(), [])
+
+    def test_short_first_tap_then_bounce_is_one_press(self):
+        # GPT review, 2026-12-14: a first tap down and up between two polls
+        # (seen only by the "pressed since" bit) never recorded its release,
+        # so a bounce 20 ms later passed as a second Enter.
+        self.step = 0.01
+        self.kb.state[VK["enter"]] = TAPPED
+        self.assertEqual(self.w.poll(), ["enter"])
+        self.kb.state[VK["enter"]] = 0
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK["enter"]] = TAPPED
+        self.assertEqual(self.w.poll(), [])
+
+    def test_two_bounces_in_a_row_are_one_press(self):
+        # GPT re-review, 2026-12-14: downs at 0, 30 and 60 ms (releases at
+        # 20 and 50): the refused second down never recorded its press, so
+        # its release looked like a 50 ms hold and the third passed.
+        self.step = 0.01
+        seq = [DOWN, DOWN, 0, DOWN, DOWN, 0, DOWN, DOWN, 0]
+        got = []
+        for s in seq:
+            self.kb.state[VK["enter"]] = s
+            got += self.w.poll()
+        self.assertEqual(got, ["enter"])
+
+    def test_forty_ms_hold_is_a_hand_whatever_the_start(self):
+        # GPT third review, 2026-12-14: float clock times made a 40 ms hold
+        # count as under 40 at some start times. Held exactly 40 ms, let go
+        # 30 ms, pressed again: two presses, from any start.
+        for start in (0.0, 0.05, 0.37, 1.13, 0.0165, 0.0665, 0.3865, 1.1465):
+            with self.subTest(start=start):
+                self.setUp()
+                self.t[0] = start
+                self.step = 0.01
+                got = []
+                for s in [DOWN] * 4 + [0] * 3 + [DOWN]:
+                    self.kb.state[VK["right"]] = s
+                    got += self.w.poll()
+                self.assertEqual(got, ["right", "right"])
+
+    def test_deliberate_quick_second_press_counts(self):
+        # Casey's keys.txt, 2026-12-14: Right held 62 ms, let go 32 ms, then
+        # held 94 ms; Left held 125 ms, let go 27 ms. A press held that long
+        # is a hand, not a bounce: the second press counts.
+        self.step = 0.01
+        self.kb.state[VK["right"]] = DOWN
+        self.assertEqual(self.w.poll(), ["right"])
+        for _ in range(5):
+            self.w.poll()
+        self.kb.state[VK["right"]] = 0
+        self.assertEqual(self.w.poll(), [])
+        self.kb.state[VK["right"]] = DOWN
+        self.assertEqual(self.w.poll(), ["right"])
 
     def test_press_reports_once_while_held(self):
         self.kb.state[VK["enter"]] = DOWN
@@ -308,6 +395,38 @@ class KeyEventsTests(unittest.TestCase):
         from voyager.helper import KeyEvents
         self.front = True
         self.ev = KeyEvents(lambda: self.front, now=lambda: "T")
+
+    def test_bounce_is_no_second_mod_key(self):
+        # Casey's play, 2026-12-14 20:37:59: Enter held 16 ms, then down
+        # again 13 ms after its release. The second clicked a conversation
+        # that opened in between, and the game stayed paused on it.
+        self.assertEqual(self.ev.key(VK["enter"], True, 1000, False)[0], ["enter"])
+        self.ev.key(VK["enter"], False, 1016, False)
+        names, line = self.ev.key(VK["enter"], True, 1029, False)
+        self.assertEqual(names, [])
+        self.assertIn("bounce", line)
+
+    def test_quick_double_press_is_two_mod_keys(self):
+        # Negative twin: a real quick second press (80 ms later) still counts.
+        self.ev.key(VK["down"], True, 1000, False)
+        self.ev.key(VK["down"], False, 1090, False)
+        self.assertEqual(self.ev.key(VK["down"], True, 1170, False)[0], ["down"])
+
+    def test_held_press_then_quick_press_is_two_mod_keys(self):
+        # Casey's keys.txt, 2026-12-14: Left held 125 ms, let go 27 ms, then
+        # pressed again. Held that long, the second is a real press.
+        self.ev.key(VK["left"], True, 1000, False)
+        self.ev.key(VK["left"], False, 1125, False)
+        self.assertEqual(self.ev.key(VK["left"], True, 1152, False)[0], ["left"])
+
+    def test_bounce_is_not_a_player_press(self):
+        # GPT review, 2026-12-14: a refused bounce still counted as a game
+        # key and ended the mod's speech hold.
+        self.ev.key(VK["enter"], True, 1000, False)
+        self.ev.key(VK["enter"], False, 1016, False)
+        names, line = self.ev.key(VK["enter"], True, 1029, False)
+        from voyager.helper import player_press
+        self.assertFalse(player_press(names, line))
 
     def test_game_key_is_logged_with_hold_but_is_no_mod_key(self):
         self.assertEqual(self.ev.key(0x45, True, 1000, False), ([], "T E down"))

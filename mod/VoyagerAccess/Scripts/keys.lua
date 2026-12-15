@@ -112,6 +112,8 @@ local function dispatch()
             local press = name == "press" or (logged and not logged:find("^%S+ helper: ")
                 and not logged:find(" up after ", 1, true) and not logged:find("(mod key:", 1, true)
                 and not logged:find("by the mod", 1, true)
+                -- Nor a bounce the helper refused (GPT review, 2026-12-14).
+                and not logged:find("(bounce", 1, true)
                 -- Nor a screen reader's command (Insert or Caps Lock, alone
                 -- or held): NVDA+Up to hear a line again ended the hold on
                 -- what was being read (Fable review, 2026-10-26). The helper's
@@ -197,6 +199,48 @@ local function dispatch()
                     local okt, busy = pcall(function()
                         return not require("dialogue").active() and require("help").transitioning()
                     end)
+                    -- A window with a shown, focused button is no load: the
+                    -- Q Trials sector reward choice is open while the game
+                    -- still holds its TransitionToNextSector, and every arrow
+                    -- said "Loading, please wait." (Casey's play, 2026-12-14).
+                    if okt and busy then
+                        local okf, up = pcall(function()
+                            local p = require("focus").current_path()
+                            local w = p and StaticFindObject(p)
+                            if not (w and w:IsValid() and require("screen").shown(w)) then return false end
+                            -- Focus now, somewhere in the remembered
+                            -- button's window, not only the path: a window
+                            -- taken out of the viewport stays valid and
+                            -- shown (Leave Sector), and its button would
+                            -- silence a real load (GPT and Fable review,
+                            -- 2026-12-14). The window, not the button: the
+                            -- game moves focus to the next card before the
+                            -- mod reads the key (VM, 2026-12-14).
+                            local node = w
+                            for _ = 1, 40 do
+                                local okf, f = pcall(function() return node:HasKeyboardFocus() or node:HasFocusedDescendants() end)
+                                -- Past the top window (the game instance):
+                                -- no widget, so the climb ends (Fable
+                                -- re-review, 2026-12-14).
+                                if not okf then return false end
+                                if f then return true end
+                                local okp, parent = pcall(function() return node:GetParent() end)
+                                if okp and parent and parent:IsValid() then
+                                    node = parent
+                                else
+                                    -- The user widget whose tree holds node.
+                                    local oku, uw = pcall(function()
+                                        local tree = node:GetOuter()
+                                        return tree and tree:IsValid() and tree:GetOuter()
+                                    end)
+                                    if not (oku and uw and uw ~= node and uw:IsValid()) then return false end
+                                    node = uw
+                                end
+                            end
+                            return false
+                        end)
+                        if okf and up then busy = false end
+                    end
                     if okt and busy then okl, step = true, "" end
                 end
                 if okl and step then

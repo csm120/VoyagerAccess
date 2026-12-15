@@ -954,9 +954,10 @@ local function say_jump()
     local it = jump.items[jump.index]
     local text = it.text
     local found = nil
+    local y = it.at_y or it.y
     pcall(function()
         for _, r in ipairs(rooms()) do
-            if r.deck == it.deck and math.abs(r.y - it.y) < 1 then
+            if r.deck == it.deck and math.abs(r.y - y) < 1 then
                 found = r
                 text = describe(r, "after")
                 break
@@ -1042,6 +1043,7 @@ function M.list_toggle(work)
     local hints = require("hints")
     hints.quiet = true
     local okb, errb = pcall(function()
+        local gap = nil   -- the empty gap the last item started: { item, deck, slot }
         for _, r in ipairs(rooms()) do
             local raw = raw_name(r.hull:GetRoomType())
             -- Empty building space is listed: it is where rooms are built.
@@ -1050,8 +1052,21 @@ function M.list_toggle(work)
                 group = M.work_group(r)
                 listed = group ~= nil
             else listed = raw ~= "RuinedRoom" and raw ~= "TurboShaft" end
+            -- One item per empty gap, not one per space: a 4 space gap was
+            -- said four times in a row (Casey's play, 2026-12-14; his
+            -- choice). The item keeps the gap's far end for opening on it.
+            local slot = nil
+            if raw == "None" then pcall(function() slot = r.hull:BP_GetSlotIndex() end) end
+            if listed and not work and slot and gap and gap.deck == r.deck and gap.slot + 1 == slot then
+                gap.slot = slot
+                gap.item.y2 = r.y
+                listed = false
+            elseif raw ~= "None" or work then
+                gap = nil
+            end
             if listed and not r.upper then
                 items[#items + 1] = { deck = r.deck, y = r.y, text = describe(r, "after"), group = group }
+                if raw == "None" and slot and not work then gap = { item = items[#items], deck = r.deck, slot = slot } end
             end
         end
     end)
@@ -1072,9 +1087,17 @@ function M.list_toggle(work)
     if from and not work then
         local best = math.huge
         for i, it in ipairs(items) do
-            local d = math.abs(it.deck - from.deck) * 1e6 + math.abs(it.y - from.y)
+            local dy = math.abs(it.y - from.y)
+            -- Anywhere in an empty gap's spaces is on its one item.
+            if it.y2 and from.y <= it.y and from.y >= it.y2 then dy = 0 end
+            local d = math.abs(it.deck - from.deck) * 1e6 + dy
             if d < best then index, best = i, d end
         end
+        -- Opened inside a gap: the pointer stays on the space it was on,
+        -- not the gap's first, so Left, Right and a build start from there
+        -- (GPT review, 2026-12-14). Only for this opening.
+        local it = items[index]
+        if it.y2 and it.deck == from.deck and from.y <= it.y and from.y >= it.y2 then it.at_y = from.y end
     end
     -- One of the mod's lists at a time: Ctrl+F1 or Ctrl+F12 open under it
     -- kept the arrows (GPT review, 2026-11-29); C was the only one closed.
@@ -1087,12 +1110,17 @@ function M.list_toggle(work)
 end
 
 function M.list_step(dir)
-    if jump.items[jump.index + dir] then jump.index = jump.index + dir end
+    if jump.items[jump.index + dir] then
+        jump.items[jump.index].at_y = nil
+        jump.index = jump.index + dir
+    end
     say_jump()
 end
 
 function M.list_edge(last)
-    jump.index = last and #jump.items or 1
+    local to = last and #jump.items or 1
+    if to ~= jump.index then jump.items[jump.index].at_y = nil end
+    jump.index = to
     say_jump()
 end
 
@@ -1107,7 +1135,7 @@ function M.list_leave()
     if not jump then return end
     local it = jump.items[jump.index]
     jump = nil
-    selected = { deck = it.deck, y = it.y }
+    selected = { deck = it.deck, y = it.at_y or it.y }
     save_selected()
 end
 
@@ -1121,8 +1149,10 @@ end
 function M.list_enter()
     local it = jump.items[jump.index]
     jump = nil
+    -- The space the list opened on inside a gap (GPT re-review, 2026-12-14).
+    local y = it.at_y or it.y
     for _, r in ipairs(rooms()) do
-        if r.deck == it.deck and math.abs(r.y - it.y) < 1 then return select(r, true) end
+        if r.deck == it.deck and math.abs(r.y - y) < 1 then return select(r, true) end
     end
 end
 

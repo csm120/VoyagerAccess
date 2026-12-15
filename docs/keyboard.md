@@ -148,10 +148,11 @@ follows them.
    event by itself. When the chosen point is off screen (after story
    scenes, for example), Set course zooms the map out by itself first. In an event at a point of interest, Up and Down
    move through the options; where an option can take a hero (Q Trials),
-   the option names the hero the game will send (it starts on the best
-   available one). Left and Right move the game's own choice of hero and say
-   the hero it moved to, with the chances the game's bar shows for that hero,
-   and Enter carries the option out with that hero. Locked options take no
+   the option names the hero the game will send, with that hero's chances
+   (since Patch 2.3 the game starts on No hero). Left and Right choose among No hero and the
+   heroes free to go, say the hero with its chances and its place in that
+   list, and Enter carries the option out with that hero (or says the hero
+   is not available, and sends no one, if that hero can no longer go). Locked options take no
    focus; the options say how many are locked, and R reads each locked
    option in full, with what it needs, and R again within 5 seconds reads
    the event's text. In an event with no locked options, R reads the event
