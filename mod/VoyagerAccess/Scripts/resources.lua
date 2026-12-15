@@ -362,6 +362,9 @@ function M.say()
     if items then
         items, back, in_details = nil, nil, false
         speech.say("Closed", true)
+        -- Opening the list parked focus: a pause menu under it gets its
+        -- focus back (focus.refocus_pause; Casey's play, 2026-12-14).
+        pcall(function() require("focus").refocus_pause() end)
         return
     end
     -- Not over the tech tree: the list opened ("Torpedoes 0, 1 of 16") and
@@ -425,6 +428,7 @@ function M.close()
     end
     items = nil
     speech.say("Closed", true)
+    pcall(function() require("focus").refocus_pause() end)
     return true
 end
 

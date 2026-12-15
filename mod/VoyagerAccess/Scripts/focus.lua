@@ -31,6 +31,10 @@ local last_nav = nil
 -- the player has heard (it used to be "not within 10 polls of the choices
 -- appearing").
 local heard_choice = nil
+-- Its label as said: the same widget given new wording is not heard.
+local heard_text = nil
+-- The last choice Enter refused as not said yet (activate).
+local refused_choice = nil
 -- The focused choice was seen hidden since it was last said: when it is
 -- shown again, it is said again (was "not seen for 0.6 s").
 local choice_hidden = false
@@ -987,6 +991,19 @@ pcall(function()
     end)
 end)
 
+-- Windows the game gives focus to by itself a moment after they open: their
+-- first button in the mod's list waits this long (seconds), and real focus
+-- in that time drops the list unsaid. The Q Trials Trial Results said
+-- "Borg nanites 0, 1 of 13" and, 0.29 s later, the game's own focus on its
+-- first hero (Casey's play, 2026-12-14).
+local GAME_FOCUSES = { WBP_SandboxSectorResult_C = 0.8 }
+function M.first_button_wait(wpath)
+    if type(wpath) ~= "string" then return 0 end
+    local last = wpath:match("([^%.:]+)$") or ""
+    local class = last:match("^(.-_C)_%d+$") or last
+    return GAME_FOCUSES[class] or 0
+end
+
 local function window_buttons(wpath)
     BUTTON_CLASS = BUTTON_CLASS or StaticFindObject("/Script/CommonUI.CommonButtonBase")
     USER_WIDGET = USER_WIDGET or StaticFindObject("/Script/UMG.UserWidget")
@@ -1040,6 +1057,8 @@ local function say_virtual(by_key)
         label = string.format("%s, %d of %d", label:gsub("%.$", ""), virtual.index, #virtual.buttons)
     end
     print("[VoyagerAccess] window button: " .. label .. "\n")
+    -- Said now: a first button still waiting is not said again after it.
+    virtual.unsaid = nil
     speech.say(label, by_key == true)
     -- A room window read as the mod's own list says its first button here
     -- (GPT review, 2026-12-04): its description follows.
@@ -1193,6 +1212,46 @@ function M.since_focus_moved()
     return moved and (os.clock() - moved.at) or math.huge
 end
 
+-- Enter picks only a conversation choice whose label has been said
+-- (heard_choice), as the sector and away choices already did. A bounced
+-- Enter 29 ms after Enter on CLOSE REPORT clicked Tuvok's Final Warning
+-- choice (WBP_MultipleChoice_Button) before it was said, and the game
+-- stayed paused (Casey's play, 2026-12-14 20:37:59). A guard by time and
+-- key count had holes (GPT review, 2026-12-15).
+local function dialogue_choice(p)
+    local ok, yes = pcall(function() return require("dialogue").is_choice(p) end)
+    return ok and yes == true
+end
+local function choice_path(p)
+    if type(p) ~= "string" then return false end
+    if p:find("WBP_MultipleChoice_Button_C_%d+$") or p:find("WBP_MultipleChoice_Button_C_%d+%.") then return true end
+    return dialogue_choice(p)
+end
+local function bare(t)
+    return type(t) == "string" and (t:gsub(", %d+ of %d+$", "")) or nil
+end
+function M.mark_heard(p, label)
+    heard_choice = p
+    refused_choice = nil
+    heard_text = bare(label)
+end
+local CHOICE_KEYS = { enter = true, up = true, down = true, left = true, right = true,
+    home = true, ["end"] = true }
+function M.key_unhears(name)
+    if type(name) == "string" and not CHOICE_KEYS[name] then
+        heard_choice = nil
+        heard_text = nil
+    end
+end
+-- label: the choice's label now, when known; wording other than what was
+-- said is not heard (GPT review, 2026-12-15).
+function M.choice_unheard(p, label)
+    if not choice_path(p) then return false end
+    if heard_choice ~= p then return true end
+    local now = bare(label)
+    return now ~= nil and heard_text ~= nil and now ~= heard_text
+end
+
 -- A mod list (What's new, status) open over a focused menu: the game also
 -- gets Up and Down, so the menu moved with the list and both talked
 -- (2026-10-11). Opening a list parks the game's focus on the viewport;
@@ -1200,6 +1259,85 @@ end
 local function mod_list_open()
     return require("whatsnew").open() or require("hotkeys").open() or require("resources").list_open() or require("credits").open()
         or require("ship").list_open() or require("techtree").open()
+end
+
+-- The pause menu up with focus elsewhere or nowhere: Resume takes it, and
+-- the next look says it. Escape held over a room window closed it and a
+-- repeat the mod never sees opened the pause menu; C pressed as Escape was
+-- let go parked focus on the viewport (the C list), and after "Closed" the
+-- arrows and Enter said nothing for 24 s (Casey's play, 2026-12-14 19:28;
+-- VM 2026-12-15: menu up, no focus). Not while one of the mod's lists is
+-- open: its arrows are the list's.
+-- The pause menu when it is up and taking keys, else nil.
+function M.pause_active()
+    for _, m in ipairs(FindAllOf("WBP_PauseMenu_C") or {}) do
+        -- Not while it fades out after Escape or Resume: still shown for a
+        -- moment but no longer activated (VM, 2026-12-15), and an arrow
+        -- then went to its Resume instead of the deck (Fable review).
+        local oka, active = pcall(function() return m:IsActivated() end)
+        if m:IsValid() and m:GetFullName():find(" /Engine/Transient.", 1, true) and require("screen").shown(m)
+            and not (oka and active == false) then
+            return m
+        end
+    end
+    return nil
+end
+
+function M.refocus_pause()
+    -- The menu first: every Up, Down and Enter asks, and outside the menu
+    -- this is the whole cost.
+    local menu = M.pause_active()
+    if not menu then return false end
+    local okl, open = pcall(mod_list_open)
+    if not okl or open then return false end
+    -- Nor under its confirmation (Exit to Main Menu), answered from the
+    -- mod's window list, whose buttons never take focus.
+    if virtual then return false end
+    for _, c in ipairs(FindAllOf("WBP_PauseMenu_Confirms_C") or {}) do
+        if c:IsValid() and require("screen").shown(c) then return false end
+    end
+    -- Only when nothing has focus: the Audio settings opened from the menu
+    -- (WBP_Setting_C rows, the menu still shown under them) were sent back
+    -- to Resume on every arrow (Fable review, 2026-12-15). Any shown widget
+    -- the mod knows as focused, or a button really holding focus, counts.
+    -- Real focus only: while the C list is open the looks keep the old
+    -- `current`, a pause button that is shown but no longer focused, so
+    -- "shown" alone left C's close with "Closed" only (GPT review).
+    if current then
+        local b = resolve(current)
+        local okh, has = pcall(function() return b and (b:HasKeyboardFocus() or b:HasFocusedDescendants()) end)
+        if okh and has and require("screen").shown(b) then return false end
+    end
+    -- A hidden button keeping focus is not focus the player has (GPT).
+    local okf, real = pcall(focused_button)
+    if okf and real and require("screen").shown(real) then
+        -- The menu's own button has focus and the mod still knows a button
+        -- behind it (no look since): this key says the menu's button (GPT
+        -- review, 2026-12-15: Down moved a conversation's choices).
+        local rp = path_of(real)
+        if rp and rp ~= current and (rp:find("WBP_PauseMenu_C", 1, true) or rp:find("WBP_Setting", 1, true)) then
+            print("[VoyagerAccess] focus: pause menu has focus the mod had not seen\n")
+            M.reannounce()
+            return true
+        end
+        return false
+    end
+    -- The button focus was on before, when it is still shown (Save, or a
+    -- settings row), else Resume (Fable review, 2026-12-15). Only the
+    -- menu's own buttons and its settings rows, never a view's button
+    -- behind the menu.
+    local mine = last_real and (last_real:find("WBP_PauseMenu_C", 1, true) or last_real:find("WBP_Setting", 1, true))
+    local back = mine and resolve(last_real)
+    local target = (back and require("screen").shown(back)) and back or menu.ResumeButton
+    -- Never Resume hidden behind the Settings window (Opus review round 4).
+    if not (target and target:IsValid() and require("screen").shown(target)) then return false end
+    print("[VoyagerAccess] focus: pause menu had no focus, " .. (target == back and "back to the last button" or "Resume") .. "\n")
+    target:SetFocus()
+    -- Said even when it is the button the mod already had (Resume before
+    -- C opened): a plain look saw no change and said only "Closed" (GPT
+    -- review, 2026-12-15).
+    M.reannounce()
+    return true
 end
 
 -- The C, Ctrl+F1, Ctrl+F12 and J lists close without a word when an event
@@ -1419,7 +1557,8 @@ local function track_unfocused_window()
                 end
             end
             -- Its first button, once the window's message has been read.
-            if virtual.unsaid and require("popups").was_announced(virtual.window) then
+            if virtual.unsaid and os.clock() >= (virtual.wait_until or 0)
+                and require("popups").was_announced(virtual.window) then
                 virtual.unsaid = nil
                 say_virtual()
             end
@@ -1476,8 +1615,30 @@ local function track_unfocused_window()
         -- every open window on its first pass, so this never waits for long.
         -- Not the start warning a slot's Enter raised: it is being closed
         -- quietly, and "Return, 1 of 2" was said anyway (VM, 2026-10-14).
+        local wait = M.first_button_wait(first)
         if first:find("FewerHeroesConfirmWidget", 1, true) and os.clock() < (M.quiet_start_warning_until or 0) then
             virtual.unsaid = nil
+        elseif wait > 0 then
+            -- The game's own focus may come first (M.first_button_wait): a
+            -- look with real focus clears `virtual`, so nothing is said.
+            virtual.unsaid = true
+            virtual.wait_until = os.clock() + wait
+            local mine = virtual
+            ExecuteInGameThreadWithDelay(math.floor(wait * 1000) + 50, function()
+                -- Real focus, even with no look since it came (GPT review,
+                -- 2026-12-15: the hero focused at 0.29 s with no look, and
+                -- "Borg nanites 0" was still said): the look says it.
+                local okf, real = pcall(focused_button)
+                if okf and real then
+                    if virtual == mine then virtual = nil end
+                    M.request_check()
+                    return
+                end
+                if virtual == mine and mine.unsaid and require("popups").was_announced(mine.window) then
+                    mine.unsaid = nil
+                    say_virtual()
+                end
+            end)
         elseif require("popups").was_announced(first) then say_virtual()
         else virtual.unsaid = true end
     end
@@ -1504,6 +1665,31 @@ end
 function M.virtual_active()
     if virtual and require("dialogue").active() and not is_confirm(virtual.window)
         and not virtual.window:find("WBP_GammaCorrection_C", 1, true) then virtual = nil end
+    -- A list waiting for the game's own focus (M.first_button_wait): a key
+    -- once that focus has come is the game's, not the list's (GPT review,
+    -- 2026-12-15: Down said "Borg nanites 0" and then the hero).
+    -- By wait_until, not unsaid: an early Enter said the list's item and
+    -- the hero came after (GPT review). The key that found it presses
+    -- nothing and the hero is said (M.focus_found_key, activate).
+    -- A window's list behind the pause menu waits while a menu button has
+    -- real focus (GPT review round 4: Enter clicked a mission option
+    -- behind it). Not by the menu alone: the Gamma window opened from it
+    -- is a list with no focus (VM, 2026-12-15, Down moved the deck).
+    if virtual and not (virtual.window or ""):find("PauseMenu", 1, true) and M.pause_active() then
+        local okf, real = pcall(focused_button)
+        local rp = okf and real and path_of(real)
+        if rp and (rp:find("WBP_PauseMenu_C", 1, true) or rp:find("WBP_Setting", 1, true)) then
+            return false
+        end
+    end
+    if virtual and virtual.wait_until then
+        local okf, real = pcall(focused_button)
+        if okf and real and require("screen").shown(real) then
+            virtual = nil
+            M.focus_found_key = require("keys").key_count
+            M.reannounce()
+        end
+    end
     return virtual ~= nil
 end
 
@@ -1638,6 +1824,23 @@ end
 function M.virtual_enter()
     local b = virtual and resolve(virtual.buttons[virtual.index])
     if not b then return end
+    -- Its first button not said yet (waiting for the window's message or
+    -- the game's own focus): said now, not pressed (GPT review,
+    -- 2026-12-15: a conversation's first option clicked unheard).
+    -- Only a choice, or a list waiting for the game's own focus: a report's
+    -- Close still closes it at once.
+    -- Inside the wait for the game's own focus: nothing yet, the timer
+    -- says the game's choice or the list (GPT final review: "Borg nanites
+    -- 0" then the hero).
+    if virtual.unsaid and virtual.wait_until and os.clock() < virtual.wait_until then
+        print("[VoyagerAccess] enter: waiting for the game's focus\n")
+        return
+    end
+    if virtual.unsaid and (virtual.wait_until or choice_path(virtual.buttons[virtual.index])) then
+        print("[VoyagerAccess] enter: window list not said yet, saying it\n")
+        say_virtual(true)
+        return
+    end
     if ring_back(virtual.buttons[virtual.index]) then return end
     -- A room button the game will ignore says why instead of clicking
     -- (the Engineering Office's Add work team at its limit, 2026-10-16).
@@ -2446,7 +2649,7 @@ local function poll()
                     return
                 end
                 print("[VoyagerAccess] focus: choices back: " .. tostring(label) .. "\n")
-                heard_choice = label and path or nil
+                M.mark_heard(label and path or nil, label)
                 if label then speech.say(label, true) end
             end
             if label and not label:find("^Choice 1 of") then
@@ -2504,11 +2707,13 @@ local function poll()
     crumb.at("focus: changed to " .. tostring(path))
     -- When focus first reaches a set of dialogue choices (not when it moves
     -- between them): see the Enter guard in activate().
-    local was_choice = current ~= nil and require("dialogue").is_choice(current)
+    -- Conversation choices (WBP_MultipleChoice_Button) too, by choice_path
+    -- (GPT review, 2026-12-15).
+    local was_choice = current ~= nil and choice_path(current)
     note_move(current, path, input_look)
     -- The battle setup's Start action follows focus (combat.lua).
     if path and path:find(".HeroLoadout.", 1, true) then pcall(require("combat").setup_sync) end
-    if path and not was_choice and require("dialogue").is_choice(path) then heard_choice = nil end
+    if path and not was_choice and choice_path(path) then heard_choice = nil end
     if path then
         crumb.at("focus: rows")
         local ok, err = pcall(wire_rows, path)
@@ -2655,7 +2860,7 @@ local function poll()
     end
     label = with_position(label, path)
     if label then
-        if require("dialogue").is_choice(path) then heard_choice = path end
+        if choice_path(path) then M.mark_heard(path, label) end
         speech.say(label, os.clock() > (M.report_until or 0))
         -- A room window's description, held until its button was said.
         pcall(function() require("rooms").say_held_description() end)
@@ -3121,6 +3326,37 @@ end
 local function activate()
     crumb.at("key: enter on " .. tostring(current))
     if require("popups").close_tutorial() then return end
+    -- This Enter found the game's own focus on a waiting list's window
+    -- (virtual_active): it is being said, not pressed (GPT review,
+    -- 2026-12-15: a Trial Results hero clicked unheard).
+    if M.focus_found_key and M.focus_found_key == require("keys").key_count then
+        M.focus_found_key = nil
+        print("[VoyagerAccess] enter: the game's focus just found, saying it\n")
+        return
+    end
+    -- A conversation choice not said yet (M.choice_unheard): said now, not
+    -- pressed. Ahead of every choice path below. The sector and away
+    -- choices keep their own check further on, which reads the label.
+    -- Refused once per choice: a choice the mod cannot label is never
+    -- "heard", and the next Enter on it is pressed.
+    local now_label = nil
+    if choice_path(current) and not dialogue_choice(current) then
+        local cb = resolve(current)
+        -- As the look says it (with_position), so the two compare alike
+        -- (Opus review round 4).
+        local okl, l = pcall(function() return cb and with_position(label_for(cb, current), current) end)
+        now_label = okl and l or nil
+    end
+    -- Only a choice with no label gets through on the second Enter; one
+    -- with a label waits until it is said (GPT review round 4: two quick
+    -- Enters as an offer opened, its read held back).
+    if M.choice_unheard(current, now_label) and not dialogue_choice(current)
+        and (refused_choice ~= current or now_label ~= nil) then
+        refused_choice = current
+        print("[VoyagerAccess] enter: choice not said yet, saying it\n")
+        M.reannounce()
+        return
+    end
     -- In a dialogue, Enter continues unless an on-screen dialogue button (a
     -- choice, a story card's Continue) has focus. The story card's Continue
     -- kept focus after the card closed, so Enter clicked a hidden button and
@@ -3153,7 +3389,7 @@ local function activate()
     if choice and require("screen").shown(choice) and heard_choice ~= current then
         local label = label_for(choice, current)
         print("[VoyagerAccess] enter: choice not heard yet, reading it\n")
-        heard_choice = label and current or nil
+        M.mark_heard(label and current or nil, label)
         if label then speech.say(label, true) end
         return
     end
@@ -3254,6 +3490,16 @@ local function activate()
     -- Start and raised "unassigned slots" (VM, 2026-10-14). Ask again.
     if not b then
         local fb = focused_button()
+        -- A choice that took focus since the last look, coming from no
+        -- choice, has not been said: said now, not pressed (GPT review,
+        -- 2026-12-15: a Final Warning choice clicked with no speech).
+        -- Any other path than the one the mod knows: a choice of an earlier
+        -- set, now gone, is not this one (Opus review, 2026-12-15).
+        if fb and require("screen").shown(fb) and M.choice_unheard(path_of(fb)) then
+            print("[VoyagerAccess] enter: a choice took focus just now, not pressed\n")
+            M.reannounce()
+            return
+        end
         if fb and require("screen").shown(fb) then
             current = path_of(fb)
             b = fb
@@ -3265,6 +3511,15 @@ local function activate()
     -- slots", VM, 2026-10-14). The last button that had focus is used.
     if not b and last_real then
         local lb = resolve(last_real)
+        -- Never a conversation choice not said (GPT review, 2026-12-15: a
+        -- choice that took and lost focus before its line was clicked).
+        if lb and require("screen").shown(lb) and choice_path(last_real) and heard_choice ~= last_real
+            and refused_choice ~= last_real then
+            refused_choice = last_real
+            print("[VoyagerAccess] enter: last button is a choice not said, not pressed\n")
+            M.reannounce()
+            return
+        end
         if lb and require("screen").shown(lb) then
             current = last_real
             b = lb
@@ -3274,6 +3529,9 @@ local function activate()
     end
     if not b then
         print("[VoyagerAccess] enter: no focused button\n")
+        -- The pause menu with no focus: Enter gives it Resume and says it,
+        -- and presses nothing (Casey's play, 2026-12-14 19:29:08).
+        if M.refocus_pause() then return end
         -- In a cutscene Enter did nothing and nothing was said; Shift+Enter
         -- skipped it 2 s later (Arrithean Array, Casey's play, 2026-11-29).
         -- Not over a conversation, which the cutscene input can outlive
@@ -4426,7 +4684,12 @@ function M.current_label()
     if not (b and require("screen").shown(b)) then return nil end
     if radial_said[current] then return radial_said[current] end
     local ok, label = pcall(label_for, b, current)
-    return ok and with_position(label, current) or nil
+    local said = ok and with_position(label, current) or nil
+    -- Every caller speaks it (the window read, R, F1): a choice said here
+    -- is heard, and Enter takes it (Opus review, 2026-12-15: a side
+    -- mission offer's option 1 was refused once after being read).
+    if said and choice_path(current) then M.mark_heard(current, said) end
+    return said
 end
 
 -- "settings" or "menu" when an on-screen button has focus, else nil.
@@ -4533,6 +4796,13 @@ function M.install()
         end
         return v
     end
+    -- Any other key of the mod speaks over a choice said a moment ago
+    -- (F1 cut off a mission offer's option as it was read): the choice is
+    -- no longer heard, and Enter says it again first (GPT final review,
+    -- 2026-12-15). The arrows and Enter say or take the choice themselves.
+    if keys.on_before then
+        keys.on_before(function(name) M.key_unhears(name) end)
+    end
     keys.on("enter", function()
         last_nav = "go_in"   -- a panel may animate open first; focus moves in after
         -- A cutscene this Enter starts is said once (dialogue.watch_cutscene).
@@ -4548,6 +4818,18 @@ function M.install()
         if ck("awaymission.keys_active", away.keys_active) then return away.mission_enter() end
         if act("view.overview_list_repeat", require("view").overview_list_repeat) then return end
         if M.virtual_active() then return M.virtual_enter() end
+        -- The list just gave way to the game's own focus on this Enter
+        -- (Trial Results): before the ship and map paths below, which a
+        -- cleared current would let through (Opus review, round 5).
+        if M.focus_found_key and M.focus_found_key == keys.key_count then
+            M.focus_found_key = nil
+            print("[VoyagerAccess] enter: the game's focus just found, saying it\n")
+            return
+        end
+        -- The pause menu up with nothing focused owns Enter: ahead of a
+        -- conversation's continue, battle Orders and the last button's
+        -- restore (GPT review, 2026-12-15: Enter clicked Main Menu).
+        if M.refocus_pause() then return end
         -- In battle with no wheel open, Enter opens Orders (combat.lua).
         -- Not while focus is in the battle setup (HeroLoadout): Enter on Auto
         -- Resolve opened Orders there, and that started the battle by hand.
@@ -4808,11 +5090,14 @@ function M.install()
         elseif ck("view.heroes_open", require("view").heroes_open) then require("view").hero_step(-1)
         elseif act("view.overview_list_step", require("view").overview_list_step, -1) then return
         elseif M.virtual_active() then M.virtual_step(-1)
+        -- The pause menu with nothing focused, ahead of the choices and
+        -- tiers behind it (GPT review, 2026-12-15).
+        elseif M.refocus_pause() then return
         elseif ck("warpcore.handles", require("warpcore").handles, current) and warpcore_shown() then require("warpcore").move(current, 1)
         -- From the choice focus was on when the key came: with current, a
         -- move just before the key made Down on choice 1 of 2 a list end,
         -- and choice 2 was said twice (Casey's play, 2026-11-29).
-        elseif act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), -1) then last_dir = -1 last_nav = "arrow"
+        elseif not M.pause_active() and act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), -1) then last_dir = -1 last_nav = "arrow"
         elseif ship_mode() then ship.deck(-1)
         elseif map_mode() then if system.menu_open() then system.menu_step(-1) else system.step(-1) end
         elseif line_only() then return
@@ -4836,8 +5121,9 @@ function M.install()
         elseif ck("view.heroes_open", require("view").heroes_open) then require("view").hero_step(1)
         elseif act("view.overview_list_step", require("view").overview_list_step, 1) then return
         elseif M.virtual_active() then M.virtual_step(1)
+        elseif M.refocus_pause() then return
         elseif ck("warpcore.handles", require("warpcore").handles, current) and warpcore_shown() then require("warpcore").move(current, -1)
-        elseif act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), 1) then last_dir = 1 last_nav = "arrow"
+        elseif not M.pause_active() and act("dialogue.choice_step", require("dialogue").choice_step, M.path_before_key(), 1) then last_dir = 1 last_nav = "arrow"
         elseif ship_mode() then ship.deck(1)
         elseif map_mode() then if system.menu_open() then system.menu_step(1) else system.step(1) end
         elseif line_only() then return

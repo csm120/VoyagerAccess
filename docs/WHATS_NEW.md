@@ -1,5 +1,13 @@
 # New in Voyager Access
 
+## Tuesday December 15th 2026
+
+Version 0.4.29
+
+- Fixed: holding Escape to close a room can open the game's pause menu too. If you pressed C at that moment, the arrows and Enter said nothing until you pressed Escape again. Closing the C list now puts you back on the pause menu button you were on, or Resume, and says it. Up, Down or Enter do the same if the menu has nothing selected.
+- Fixed: the Q Trials Trial Results no longer start with "Borg nanites 0, 1 of 13" before the first hero. The mod now waits a moment for the game to choose the first item itself.
+- Fixed: Enter picks a choice in a conversation window, such as a mission offer, only once you have heard it. An Enter that comes before that reads the choice to you instead. Tuvok's Final Warning was answered too early this way, and the game stayed paused.
+
 ## Monday December 14th 2026, later
 
 Version 0.4.28
