@@ -345,10 +345,27 @@ function M.combat_prep_text(L)
 end
 
 local combat_prep_said = nil
+-- One missed lookup no longer forgets the setup's reading: the battle
+-- screen is kept through a failed lookup (combat.lua made_lookup), and a
+-- reset on that miss said "Prepare for combat" twice (GPT review,
+-- 2026-12-17). The mark goes after PREP_GONE s with no setup.
+-- 10 s: 3.5 s of failed lookups during a load still said it twice (GPT
+-- re-review); the next battle's setup is minutes away.
+local PREP_GONE = 10
+local prep_missing_since = nil
 
 local function combat_prep_poll()
     local L = M.combat_loadout()
-    if not L then combat_prep_said = nil return end
+    if not L then
+        if combat_prep_said then
+            prep_missing_since = prep_missing_since or os.clock()
+            if os.clock() - prep_missing_since > PREP_GONE then
+                combat_prep_said, prep_missing_since = nil, nil
+            end
+        end
+        return
+    end
+    prep_missing_since = nil
     local key = path_of(L)
     if combat_prep_said == key then return end
     combat_prep_said = key

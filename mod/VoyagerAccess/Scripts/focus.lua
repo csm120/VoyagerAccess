@@ -2502,6 +2502,54 @@ end
 
 local poll_again   -- below: one more look on the next tick
 local auto_hold_since = nil   -- set while a button in an unread Auto Resolve is held
+local prep_waived = nil       -- the battle setup whose slots are said without its reading
+local prep_hold_for = nil     -- the battle setup whose 2 s wait is running
+local prep_hold_token = 0     -- which wait is current: a wait from an earlier opening does nothing
+-- The battle setup's slots are held until "Prepare for combat" is said.
+-- Once per opening: when the reading has not come 2 s later the slot is
+-- said. The look after that wait met the same hold and waited again, every
+-- 2 s, and the setup was silent until the battle (Casey, 2026-12-17).
+-- Leaving the setup, or focus on nothing, ends the opening: its wait is
+-- dropped and the next setup is held again even with the same widget path
+-- (Opus review and GPT re-review, 2026-12-17). path is the focused button's
+-- path or nil; focused() gives the focus when the wait ends; true: held.
+function M.prep_gate(path, focused, reannounce)
+    local setup = path and path:match("^(.-%.HeroLoadout)%.")
+    if not setup then
+        prep_waived, prep_hold_for = nil, nil
+        prep_hold_token = prep_hold_token + 1
+        return false
+    end
+    local okp, prep = pcall(function() return require("awaymission").combat_prep_pending(path) end)
+    if not (okp and prep) or setup == prep_waived then return false end
+    -- Its own timer, not the result window's (GPT review).
+    if prep_hold_for ~= setup then
+        prep_hold_for = setup
+        prep_hold_token = prep_hold_token + 1
+        local token = prep_hold_token
+        ExecuteInGameThreadWithDelay(2100, function()
+            if prep_hold_token ~= token then return end
+            prep_hold_for = nil
+            -- Only while focus is still in this setup: the player may have
+            -- left it (GPT review).
+            local cur = focused and focused()
+            if not (cur and cur:sub(1, #setup) == setup) then return end
+            -- One of the mod's lists open over the setup (Ctrl+F1): the slot
+            -- is still the setup's, so the opening is waived as usual;
+            -- reannounce's look returns at the poll's mod list check, so
+            -- nothing is said over the list, and with current cleared the
+            -- list's close puts focus back on the slot and says it (Opus
+            -- round 5; a round 4 branch here left only "Closed").
+            local ok2, still = pcall(function() return require("awaymission").combat_prep_pending(cur) end)
+            if ok2 and still then
+                prep_waived = setup
+                print("[VoyagerAccess] focus: battle setup not read in 2 s, slot said\n")
+                if reannounce then pcall(reannounce) end
+            end
+        end)
+    end
+    return true
+end
 
 -- A focus change found by a look. prev_at, the move before it, tells
 -- path_before_key whether the previous key already had its own move.
@@ -2712,6 +2760,9 @@ local function poll()
     local was_choice = current ~= nil and choice_path(current)
     note_move(current, path, input_look)
     -- The battle setup's Start action follows focus (combat.lua).
+    if path and path:find("WBP_CombatMainWidget_C", 1, true) then
+        pcall(function() require("combat").note_screen(path) end)
+    end
     if path and path:find(".HeroLoadout.", 1, true) then pcall(require("combat").setup_sync) end
     if path and not was_choice and choice_path(path) then heard_choice = nil end
     if path then
@@ -2726,6 +2777,12 @@ local function poll()
     -- "go_in" stays: Enter into a main menu panel can move focus twice
     -- (the panel animates open first) and the second move needs it.
     if last_nav == "arrow" then last_nav = nil end
+    -- Focus on nothing, or anywhere outside a battle setup, ends the
+    -- setup's opening here, before the early returns below (a pending
+    -- choice, a hush, an unread window): a wait started in one opening
+    -- waived the next one's when the poll returned before the gate (GPT
+    -- round 3).
+    if not (path and path:find(".HeroLoadout.", 1, true)) then pcall(M.prep_gate, path) end
     if not path then return end
     -- Arriving back at a button Enter was pressed on closes everything opened after it.
     for i = #back_stack, 1, -1 do
@@ -2846,18 +2903,12 @@ local function poll()
         return
     end
     -- The battle setup's slots likewise, until "Prepare for combat" is said.
-    local okp, prep = pcall(function() return require("awaymission").combat_prep_pending(path) end)
-    if okp and prep then
-        if not auto_hold_since then
-            auto_hold_since = os.clock()
-            ExecuteInGameThreadWithDelay(2100, function()
-                auto_hold_since = nil
-                local ok2, still = pcall(function() return require("awaymission").combat_prep_pending(path) end)
-                if ok2 and still then pcall(M.reannounce) end
-            end)
-        end
-        return
-    end
+    -- Once per setup: when the reading has not come 2 s later the slot is
+    -- said. The look after that wait met the same hold and waited again,
+    -- every 2 s, and the setup was silent until the battle (Casey,
+    -- 2026-12-17).
+    local okg, held = pcall(M.prep_gate, path, function() return current end, M.reannounce)
+    if okg and held then return end
     label = with_position(label, path)
     if label then
         if choice_path(path) then M.mark_heard(path, label) end

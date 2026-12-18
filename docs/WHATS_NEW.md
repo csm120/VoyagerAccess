@@ -1,5 +1,16 @@
 # New in Voyager Access
 
+## Thursday December 17th 2026
+
+Version 0.4.30
+
+- New: the battle target line says how far away the target is and whether your phasers reach it at full strength, like "Target: Borg Queen, hull 1,995 of 1,995, 6000 away, phasers weakened past 2000, 1 of 1". When a battle seems stuck, this tells you the enemy is out of reach. The mod never picks a target for you.
+- New: when the game refuses an action with "Out of Range", you also hear the target's name and distance, as they were when the game said it.
+- New: each torpedo's result is said, yours and the enemy's: the side it hit and whether shields took it, like "Torpedo hit, bow shields", "Enemy torpedo hit, port hull" or "Torpedo missed".
+- Fixed: the hero setup before a battle could stay silent, with the slots saying nothing, when the game was slow to build the battle screen. The setup is read first, then the slot you are on; if the reading never comes, the slot is said after two seconds.
+- Fixed: "The event did not start" was said after you had just finished a trade at that point.
+- Fixed: when the game is left paused with no pause menu showing (seen after Continue Game), V and N said "Cannot switch view here". They now say "Game paused. Escape resumes."
+
 ## Tuesday December 15th 2026
 
 Version 0.4.29

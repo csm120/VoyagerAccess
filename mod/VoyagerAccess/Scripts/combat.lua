@@ -42,15 +42,31 @@ end
 -- path -> true; a gone one is forgotten. main() runs on every focus look
 -- and every arrow key, also far from any battle, and searched every object
 -- for WBP_CombatMainWidget_C each time (2026-10-25).
+-- The value is true, or the os.clock() of the first failed lookup in a row.
+-- One failed lookup used to drop the screen for good: Casey's battle setup
+-- of 2026-12-17, made under a loading screen, was forgotten while it stayed
+-- on screen, "Prepare for combat" never came and focus held every slot line
+-- (tests/test_lua_combat_screen_kept.py). It is dropped after MADE_GRACE s.
 local made = {}
+local MADE_GRACE = 30
+local function made_lookup(p)
+    local w = StaticFindObject(p)
+    if w and w:IsValid() then
+        made[p] = true
+        return w
+    end
+    local since = made[p]
+    if since == true then
+        made[p] = os.clock()
+    elseif os.clock() - since > MADE_GRACE then
+        made[p] = nil
+    end
+    return nil
+end
 local function main()
     for p in pairs(made) do
-        local w = StaticFindObject(p)
-        if not (w and w:IsValid()) then
-            made[p] = nil
-        elseif live(w) and screen.shown(w) then
-            return w
-        end
+        local w = made_lookup(p)
+        if w and live(w) and screen.shown(w) then return w end
     end
     return nil
 end
@@ -60,10 +76,17 @@ end
 function M.screens()
     local out = {}
     for p in pairs(made) do
-        local w = StaticFindObject(p)
-        if w and w:IsValid() then out[#out + 1] = w else made[p] = nil end
+        local w = made_lookup(p)
+        if w then out[#out + 1] = w end
     end
     return out
+end
+
+-- A combat screen seen in a focus path (focus.lua): one the list never got,
+-- or dropped, is known again.
+function M.note_screen(path)
+    local p = type(path) == "string" and path:match("^(.-WBP_CombatMainWidget_C_%d+)%.")
+    if p and made[p] ~= true then made[p] = true end
 end
 
 -- The combat screen is up at all, the hero setup included (system.lua keeps
@@ -993,6 +1016,88 @@ local function abilities_poll()
     end
 end
 
+-- How far the target is, against Voyager's full phaser range: "3900 away,
+-- phasers weakened past 2000" (Casey's battle, 2026-12-17: "Out of Range"
+-- over and over, Hazari Ship Beta 3,882 away and nothing said how far; a
+-- sighted player sees it). full is GetPhaserKeyDistances'
+-- MaxOwnEffectiveDistance (2,000 in that battle). Past it the phasers
+-- weaken and still hit; where they stop is not claimed. Rounded to 100 (50
+-- below that), so a reread a moment later says the same.
+-- Near full the distance is rounded to 10 instead, so the number never
+-- contradicts the words ("2000 away, phasers weakened past 2000" at 2,025;
+-- GPT review). no_full: after the game's "Out of Range", which may be about
+-- a torpedo or an ability, "phasers full strength" is left out (Opus
+-- review: it would contradict the toast).
+function M.range_words(dist, full, no_full)
+    if type(dist) ~= "number" then return nil end
+    local r = dist < 100 and math.max(50, math.floor(dist / 50 + 0.5) * 50) or math.floor(dist / 100 + 0.5) * 100
+    local known = type(full) == "number" and full > 0
+    local f = known and math.floor(full + 0.5) or nil
+    if known and (dist > full) ~= (r > f) then
+        r = math.floor(dist / 10 + 0.5) * 10
+        if dist > full and r <= f then r = f + 10 end
+        if dist <= full and r > f then r = f end
+    end
+    local text = r .. " away"
+    if not known then return text end
+    if dist <= full then return no_full and text or (text .. ", phasers full strength") end
+    return text .. ", phasers weakened past " .. f
+end
+
+-- The player's ship and its target, both from the same battle screen's
+-- panels (PlayerView and EnemyView), and the words for the distance between
+-- them; nil when any is missing. Not the first player-type actor anywhere
+-- in memory, which can be a previous battle's (GPT review, 2026-12-17).
+function M.target_range(no_full)
+    local w = main()
+    if not w then return nil end
+    local target = w.EnemyView.MyCombatant
+    if not (target and target:IsValid()) then return nil end
+    local me = w.PlayerView.MyCombatant
+    if not (me and me:IsValid() and me.CombatantType == 1) then return nil end
+    local a, b = me:K2_GetActorLocation(), target:K2_GetActorLocation()
+    local dist = math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2)
+    local full = nil
+    pcall(function()
+        local o1, o2 = {}, {}
+        if me:GetPhaserKeyDistances(o1, o2) then full = o1.MaxOwnEffectiveDistance end
+    end)
+    return M.range_words(dist, full, no_full)
+end
+
+-- The game's "Out of Range" toast (General.locres, key
+-- 9A739640460AB66D484E27A4051ED2CE, in the game's language): the target's
+-- name and distance after it. Any other toast: nil.
+-- Looked up each time, not kept: the language can change mid-game.
+-- The target and its distance now, for a refusal read a moment later
+-- (popups.error_toast_shown; GPT round 3).
+function M.range_snapshot()
+    if not M.active() then return nil end
+    local name = ""
+    pcall(function() name = title(plain(text_of(main().EnemyView.ShipNameText))) end)
+    return { name = name, words = M.target_range(true) }
+end
+
+-- snap: the target and distance kept when the game showed the toast.
+function M.out_of_range_note(text, snap)
+    if not M.active() then return nil end
+    local want = "Out of Range"
+    pcall(function()
+        local lib = StaticFindObject("/Script/Engine.Default__KismetTextLibrary")
+        local out = {}
+        if lib:FindTextInLocalizationTable("", "9A739640460AB66D484E27A4051ED2CE", out, "") then
+            local s = out.OutText:ToString()
+            if s ~= "" then want = s end
+        end
+    end)
+    local trimmed = (tostring(text or ""):gsub("^[%s%.]+", ""):gsub("[%s%.]+$", ""))
+    if trimmed ~= want then return nil end
+    local s = snap or M.range_snapshot() or {}
+    local name, words = s.name or "", s.words
+    if not words then return nil end
+    return name ~= "" and (name .. ", " .. words) or words
+end
+
 -- Tab (the game's) changes the target: say the new one with its hull.
 -- Whether a target line is said: not the same ship and line again within
 -- 4 s of the game's own event (force) unless Tab came since (tab).
@@ -1017,11 +1122,17 @@ local function target_poll(w, force, queued)
     -- target stays the same; one enemy left, two Tabs were silent
     -- (firefly82's review, 2026-10-23).
     if (said_target and key ~= said_target) or force then
-        local text = "Target: " .. name .. (hull ~= "" and (", hull " .. hull) or "")
+        -- "hull {s}" filled here: inside the whole line the line pass left
+        -- "hull" English in every language (GPT review, 2026-12-17).
+        local text = "Target: " .. name .. (hull ~= "" and (", " .. require("tr").fill("hull {s}", hull)) or "")
         -- The repeat check compares the line without its place: the list's
         -- mark can lag, and the game's own second event then differed only
         -- by "1 of 2" (Fable review, 2026-11-30).
         local base = text
+        -- How far, after the hull (M.target_range); out of base, so a
+        -- distance that moves does not make the game's repeat new.
+        local okr, range = pcall(M.target_range)
+        if okr and range then text = text .. ", " .. range end
         local okp, pos = pcall(function() return M.position_of(target_rows(), name) end)
         if okp and pos then text = text .. ", " .. pos end
         -- The game sent OnSwitchedToEnemy twice as a battle began, 1.4 s
@@ -1079,6 +1190,7 @@ local function torpedo_poll(w)
         local text = "Torpedo fired, " .. n .. " left"
         print("[VoyagerAccess] combat: " .. text .. "\n")
         speech.say(text, false)
+        pcall(function() M.torpedo_launched() end)
     end
     said_ammo = n
 end
@@ -1935,8 +2047,273 @@ local function ensure_torpedo_hook()
     torp_tries = torp_tries + 1
     torp_hooked = pcall(RegisterHook, cpath .. ":BeginNewTracking", function(_, name, player)
         M.torpedo_event(name, player)
+        pcall(function() M.torpedo_launched() end)
     end)
     print("[VoyagerAccess] combat: torpedo hook " .. (torp_hooked and "installed" or "not installed") .. " on " .. cpath .. "\n")
+end
+
+-- What a torpedo did when its flight ended (Casey, 2026-12-17: "a thud,
+-- does that mean the torp missed, absorbed by shields?"). The game ends each
+-- torpedo with PresentationOnEndOfFlight(bHitTarget, SectionHit,
+-- DirectionToTarget), a Blueprint event on the torpedo's class
+-- (BP_GenericTorpedo_C seen in his battle). Only torpedoes Voyager fired or
+-- that were aimed at Voyager are said. A hit says the side, and "shields"
+-- or "hull" only from the game's own impact decision,
+-- PlayTorpedoAudioImpact(HitTarget, IsShieldActive) on the same torpedo,
+-- the call that picks the impact sound he heard (GPT and Opus reviews: the
+-- shield gauge read at the end of the flight may already show the hit, or
+-- show another ship). Without it only the side is said. The middle (4) has
+-- no side. A volley ends together: results within TORP_GATHER_MS are one
+-- line per kind, with a count.
+-- results: { own, hit, section (ESTVSectionLocation or nil), shield (true, false or nil) }
+local TORP_SECTION = { [0] = "bow", [1] = "starboard", [2] = "aft", [3] = "port" }
+function M.torpedo_lines(results)
+    local tr = require("tr")
+    local order, groups = {}, {}
+    for _, r in ipairs(results or {}) do
+        local place = nil
+        if r.hit then
+            local side = TORP_SECTION[r.section]
+            -- tr.word: bow | starboard | aft | port
+            local tside = side and tr.word(side)
+            if r.shield == true then
+                place = tside and tr.fill("{s} shields", tside) or tr.word("shields")
+            elseif r.shield == false then
+                place = tside and tr.fill("{s} hull", tside) or tr.word("hull")
+            elseif tside then
+                -- No impact call for it: the side only; the middle alone
+                -- says nothing more than "hit" (GPT re-review: "hull" was
+                -- a guess there).
+                place = tside
+            end
+        end
+        local key = tostring(r.own) .. "|" .. tostring(r.hit) .. "|" .. tostring(place)
+        if not groups[key] then
+            groups[key] = { own = r.own, hit = r.hit, place = place, n = 0 }
+            order[#order + 1] = key
+        end
+        groups[key].n = groups[key].n + 1
+    end
+    if #order == 0 then return nil end
+    local out = {}
+    for _, key in ipairs(order) do
+        local g = groups[key]
+        local line
+        -- The whole template filled here, so each language's own comma
+        -- is kept (Japanese "、"; the line pass matched the bare
+        -- "Torpedo hit" first).
+        local fill = require("tr").fill
+        if g.own then
+            if g.hit and g.place then
+                line = g.n == 1 and fill("Torpedo hit, {s}", g.place) or fill("{n} torpedoes hit, {s}", g.n, g.place)
+            elseif g.hit then
+                line = g.n == 1 and "Torpedo hit" or (g.n .. " torpedoes hit")
+            else
+                line = g.n == 1 and "Torpedo missed" or (g.n .. " torpedoes missed")
+            end
+        else
+            if g.hit and g.place then
+                line = g.n == 1 and fill("Enemy torpedo hit, {s}", g.place) or fill("{n} enemy torpedoes hit, {s}", g.n, g.place)
+            elseif g.hit then
+                line = g.n == 1 and "Enemy torpedo hit" or (g.n .. " enemy torpedoes hit")
+            else
+                line = g.n == 1 and "Enemy torpedo missed" or (g.n .. " enemy torpedoes missed")
+            end
+        end
+        out[#out + 1] = line
+    end
+    return table.concat(out, ". ")
+end
+
+-- One torpedo's result as gathered, by its path: the end event and the
+-- impact sound call each fill in their part, in whichever order the game
+-- runs them. Each flight waits up to TORP_GATHER_MS for its partner from
+-- its own end; the flights that are done when a flush runs are said
+-- together, one line per kind. The game pools torpedo actors, so a path
+-- is not one flight: an impact call is kept TORP_SOUND_LIFE seconds from
+-- its own arrival and taken once, and a late one for a flight already
+-- said is dropped (GPT re-review, 2026-12-17).
+local TORP_GATHER_MS = 400
+local TORP_SOUND_LIFE = 1.0
+local torp_results = {}   -- results not yet said: { r = result, t = end time, paired }
+local torp_by_path = {}   -- torpedo path -> its entry in torp_results
+local torp_sound = {}     -- torpedo path -> { hit, shield, t } when the call came first
+local torp_done = {}      -- torpedo path -> time its result was said
+-- A flight waits its full 400 ms (GPT round 5: 2 ms of slack let another
+-- flight's flush take it before its impact); a flush that comes a hair
+-- early only reschedules to the flight's own deadline, 10 ms later.
+local TORP_EPS = 1e-6
+local torp_flush_due = false
+local torp_schedule
+-- The impact call's verdict on a result: the shield word only when the
+-- call says the torpedo hit too.
+local function torp_pair(r, hit, shield)
+    if r.hit and hit == true then r.shield = shield end
+end
+local function torp_flush()
+    torp_flush_due = false
+    local now = os.clock()
+    local ready, waiting = {}, {}
+    for _, e in ipairs(torp_results) do
+        -- Its own wait, not another flight's flush (GPT round 3: an impact
+        -- 398 ms after its end was dropped by a flush 10 ms early).
+        if e.paired or not e.r.hit or now - e.t >= TORP_GATHER_MS / 1000 - TORP_EPS then
+            ready[#ready + 1] = e.r
+            if torp_by_path[e.path] == e then
+                torp_by_path[e.path] = nil
+                torp_done[e.path] = now
+            end
+        else
+            waiting[#waiting + 1] = e
+        end
+    end
+    torp_results = waiting
+    for p, s in pairs(torp_sound) do
+        if now - s.t > TORP_SOUND_LIFE then torp_sound[p] = nil end
+    end
+    for p, t in pairs(torp_done) do
+        if now - t > TORP_SOUND_LIFE then torp_done[p] = nil end
+    end
+    if #waiting > 0 then
+        -- The next flush at the earliest waiting flight's own deadline, not
+        -- a full 400 ms later (GPT round 4).
+        local first = waiting[1].t
+        for _, e in ipairs(waiting) do if e.t < first then first = e.t end end
+        torp_schedule(math.max(10, math.floor((first + TORP_GATHER_MS / 1000 - now) * 1000 + 0.5)))
+    end
+    local line = M.torpedo_lines(ready)
+    if not line then return end
+    print("[VoyagerAccess] combat: " .. line .. "\n")
+    -- Two volleys with the same result a moment apart are two lines (GPT
+    -- review: the second "Torpedo missed" was dropped as a repeat).
+    pcall(speech.forget_last, line)
+    speech.say(line, false)
+end
+torp_schedule = function(ms)
+    if torp_flush_due then return end
+    torp_flush_due = true
+    ExecuteInGameThreadWithDelay(ms or TORP_GATHER_MS, function()
+        local ok = pcall(torp_flush)
+        if not ok then torp_flush_due = false end
+    end)
+end
+local torp_decode_logged = false
+-- The pure decoding, for the tests: the end event's raw values to a result,
+-- or nil when they are not what the header says (a renamed or changed
+-- event says nothing rather than a confident wrong line).
+function M.torpedo_result(own, at_me, hit, section, shield)
+    if not (own or at_me) then return nil end
+    if type(hit) ~= "boolean" then return nil end
+    if type(section) ~= "number" or section < 0 or section > 4 then section = nil end
+    if type(shield) ~= "boolean" then shield = nil end
+    if not hit then shield = nil end
+    return { own = own and true or false, hit = hit, section = section, shield = shield }
+end
+function M.torpedo_end(torp_p, hit_p, section_p)
+    local ok, r, path = pcall(function()
+        local t = torp_p:get()
+        local p = t:GetFullName()
+        local owner = t.OwningCombatant:Get()
+        local target = t.Target.Combatant
+        local own = owner and owner:IsValid() and owner.CombatantType == 1
+        local at_me = target and target:IsValid() and target.CombatantType == 1
+        local hit, section = hit_p:get(), section_p:get()
+        local res = M.torpedo_result(own, at_me, hit, section, nil)
+        if (own or at_me) and not res and not torp_decode_logged then
+            torp_decode_logged = true
+            print("[VoyagerAccess] combat: torpedo end not understood: hit " .. tostring(hit) .. " section " .. tostring(section) .. "\n")
+        end
+        return res, p
+    end)
+    if not (ok and r) then return end
+    local now = os.clock()
+    local e = { r = r, t = now, path = path, paired = false }
+    local s = torp_sound[path]
+    torp_sound[path] = nil
+    if s and now - s.t <= TORP_SOUND_LIFE then
+        torp_pair(r, s.hit, s.shield)
+        e.paired = true
+    end
+    torp_results[#torp_results + 1] = e
+    torp_by_path[path] = e
+    torp_done[path] = nil
+    torp_schedule()
+end
+-- PlayTorpedoAudioImpact(HitTarget, IsShieldActive): whether the shield
+-- took it.
+function M.torpedo_sound(torp_p, hit_p, shield_p)
+    pcall(function()
+        local p = torp_p:get():GetFullName()
+        local hit, shield = hit_p:get(), shield_p:get()
+        if type(shield) ~= "boolean" then return end
+        local now = os.clock()
+        local e = torp_by_path[p]
+        if e and not e.paired and now - e.t <= TORP_GATHER_MS / 1000 + TORP_EPS then
+            torp_pair(e.r, hit, shield)
+            e.paired = true
+        elseif e or (torp_done[p] and now - torp_done[p] <= TORP_SOUND_LIFE) then
+            return
+        else
+            torp_sound[p] = { hit = hit, shield = shield, t = now }
+        end
+    end)
+end
+-- PresentationOnLaunch: the pooled actor flies again. The flight still
+-- waiting on it keeps its own wait but takes no impact from now on, and
+-- an impact kept from before belongs to no one (GPT round 3: flight A,
+-- with no impact of its own, took the next flight's shield impact).
+function M.torpedo_launch(torp_p)
+    pcall(function()
+        local p = torp_p:get():GetFullName()
+        torp_by_path[p] = nil
+        torp_sound[p] = nil
+        torp_done[p] = nil
+    end)
+end
+
+-- Hooked on every torpedo class seen in flight, once per class and event
+-- (a second RegisterHook on the same Blueprint function adds a second
+-- callback; see ensure_destroyed_hook); three failures per class and event.
+-- The scan of every torpedo runs at most every 3 s, and at once when a
+-- torpedo is fired or comes in (Opus review: FindAllOf on every 500 ms
+-- poll is steady game-thread work in a battle).
+local torp_end_hooked = {}   -- class path .. ":" .. event -> true
+local torp_end_fails = {}    -- the same key -> failed tries
+local torp_scan_at = -100
+local TORP_EVENTS = {
+    { "PresentationOnEndOfFlight", function(self, a, b) M.torpedo_end(self, a, b) end },
+    { "PlayTorpedoAudioImpact", function(self, a, b) M.torpedo_sound(self, a, b) end },
+    { "PresentationOnLaunch", function(self) M.torpedo_launch(self) end },
+}
+local function ensure_torpedo_end_hooks(now)
+    if not now and os.clock() - torp_scan_at < 3 then return end
+    torp_scan_at = os.clock()
+    local oka, up = pcall(M.active)
+    if not (oka and up) then return end
+    local seen = {}
+    for _, t in ipairs(FindAllOf("STVTorpedo") or {}) do
+        local okc, cpath = pcall(function() return t:GetClass():GetFullName():match("^%S+%s+(.+)$") end)
+        if okc and cpath and not seen[cpath] then
+            seen[cpath] = true
+            for _, ev in ipairs(TORP_EVENTS) do
+                local key = cpath .. ":" .. ev[1]
+                if not torp_end_hooked[key] and (torp_end_fails[key] or 0) < 3 then
+                    local okh = pcall(RegisterHook, key, ev[2])
+                    if okh then torp_end_hooked[key] = true else torp_end_fails[key] = (torp_end_fails[key] or 0) + 1 end
+                    print("[VoyagerAccess] combat: torpedo hook " .. (okh and "installed" or "not installed") .. " on " .. key .. "\n")
+                end
+            end
+        end
+    end
+end
+M.ensure_torpedo_end_hooks = function(now) pcall(ensure_torpedo_end_hooks, now) end
+-- A torpedo just fired or came in: its class is looked at now and again
+-- shortly after (the actor may be made a moment later).
+function M.torpedo_launched()
+    -- On the next tick, not inside the game's hook that told it (Opus
+    -- re-review: FindAllOf and RegisterHook from inside a hook's callback).
+    ExecuteInGameThread(function() pcall(ensure_torpedo_end_hooks, true) end)
+    ExecuteInGameThreadWithDelay(250, function() pcall(ensure_torpedo_end_hooks, true) end)
 end
 
 -- setDestroyed on the enemy list's entries (M.destroyed_event): a Blueprint
@@ -1996,6 +2373,7 @@ local function poll()
     end
     pcall(ensure_pause_hook)
     pcall(ensure_torpedo_hook)
+    pcall(ensure_torpedo_end_hooks)
     pcall(ensure_destroyed_hook)
     -- When the setup was last up: focus.lua does not open Orders on the
     -- Enter that started the battle.

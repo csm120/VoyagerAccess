@@ -53,6 +53,38 @@ local function mission_window_open()
     return ok and yes or false
 end
 
+-- The game paused with no pause menu open (Casey's Q Trial, 2026-12-17:
+-- after Continue Game the engine stayed paused, the HUD's PauseOverlay
+-- showed and the navigation bar was collapsed, with no pause menu; every V
+-- said "Cannot switch view here"). Recreated on his machine by removing an
+-- open pause menu without closing it: one Escape resumed the game. Judged
+-- on the HUD in the viewport: its PauseOverlay shown (0 Visible, 3 and 4
+-- hit-test invisible), its navigation bar collapsed (1), and the engine
+-- paused (IsGamePaused); and no pause menu in the viewport (one fading out
+-- after Escape counts as open). Not in a battle, whose pause is Space's.
+-- Asked after the window and conversation refusals (Opus review).
+function M.paused_without_menu()
+    local ok, yes = pcall(function()
+        local hud = nil
+        for _, h in ipairs(FindAllOf("WBP_HUD_C") or {}) do
+            if h:IsValid() and h:GetFullName():find(" /Engine/Transient%.") and h:IsInViewport() then hud = h end
+        end
+        if not hud then return false end
+        local v = hud.PauseOverlay:GetVisibility()
+        if not (v == 0 or v == 3 or v == 4) then return false end
+        if hud.WBP_NavigationBar_01:GetVisibility() ~= 1 then return false end
+        local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+        if gs:IsGamePaused(hud) ~= true then return false end
+        for _, w in ipairs(FindAllOf("WBP_PauseMenu_C") or {}) do
+            if w:IsValid() and w:IsInViewport() then return false end
+        end
+        local okc, up = pcall(function() return require("combat").active() end)
+        if okc and up then return false end
+        return true
+    end)
+    return ok and yes == true
+end
+
 -- Why the view cannot change now, said; true when it was refused. For V
 -- and for N's Ship view and System map.
 local function view_refused()
@@ -68,6 +100,10 @@ local function view_refused()
     local ctx = require("help").context()
     if ctx == "dialogue" or ctx == "cutscene" or ctx == "story" then
         speech.say("Cannot switch view here", true)
+        return true
+    end
+    if M.paused_without_menu() then
+        speech.say("Game paused. Escape resumes.", true)
         return true
     end
     -- Not while the mod aims Set course: V then switched to the ship view,
@@ -270,6 +306,12 @@ function M.nav_toggle()
     end
     if not nav_place() then
         speech.say("Navigation is available in the ship view and the System Map", true)
+        return
+    end
+    -- The stuck pause collapses the bar and leaves only the tutorial button
+    -- (GPT review; on Casey's machine N opened "Tutorials, 1 of 1").
+    if M.paused_without_menu() then
+        speech.say("Game paused. Escape resumes.", true)
         return
     end
     local items = {}

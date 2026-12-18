@@ -2864,6 +2864,70 @@ local function load_announced()
 end
 
 local settle = {}      -- kept for the close path below
+-- A point's event window opening, told to system.lua with the event it
+-- shows (its Config, a USTVPOIEvent), which is only logged: any such window
+-- counts as the waiting point's event (see system.lua; a match by Config
+-- was tried and dropped, VM 2026-12-17).
+local function event_window_told(w)
+    local cfg = nil
+    pcall(function()
+        local c = w.Config
+        if c and c:IsValid() then cfg = c:GetFullName() end
+    end)
+    pcall(function() require("system").event_window_opened(cfg) end)
+end
+
+local range_note = {}  -- toast path -> { raw, seq, note }: "Out of Range" with the distance (read_window)
+-- "Out of Range" in battle: which ship and how far (combat.lua; Casey,
+-- 2026-12-17). The words are kept for rereads of one showing, so a reread a
+-- moment later is the same text and is not said again; each time the game
+-- shows or updates the toast (error_toast_seq moved) they are worked out
+-- again, since the game reuses the open toast for the next refusal (GPT
+-- re-review: an update after Tab kept the first target's words).
+-- The game showed or updated its error toast: counted, and in battle the
+-- target and its distance kept as they are now, for the read 400 ms later
+-- (GPT round 3: Tab in between named the new target).
+-- Counted per toast: another error toast's update does not make this one's
+-- snapshot stale (GPT round 4).
+local range_snap = {}   -- toast path -> { n, snap }; snap nil: the capture failed
+local toast_count = {}  -- toast path -> showings and updates seen
+function M.error_toast_shown(p)
+    M.error_toast_seq = (M.error_toast_seq or 0) + 1
+    toast_count[p] = (toast_count[p] or 0) + 1
+    local ok, s = pcall(function() return require("combat").range_snapshot() end)
+    range_snap[p] = { n = toast_count[p], snap = ok and s or nil }
+end
+-- The toast closed: its showing's words and snapshot go (GPT round 5: a
+-- later showing at the same path with no hooked event took the old one).
+function M.range_toast_closed(p)
+    range_note[p] = nil
+    range_snap[p] = nil
+end
+function M.with_range_note(p, text)
+    if not p:find("Toast_Error", 1, true) then return text end
+    local keep = range_note[p]
+    local n = toast_count[p] or 0
+    if not (keep and keep.raw == text and keep.n == n) then
+        local rs = range_snap[p]
+        local note = nil
+        if rs and rs.n == n then
+            -- The words from when the game showed it; a failed capture
+            -- says only the game's "Out of Range", never a later target.
+            if rs.snap then
+                local okr, r = pcall(function() return require("combat").out_of_range_note(text, rs.snap) end)
+                note = okr and r or nil
+            end
+        else
+            -- No hooked showing seen for this toast: read now.
+            local okr, r = pcall(function() return require("combat").out_of_range_note(text) end)
+            note = okr and r or nil
+        end
+        keep = { raw = text, n = n, note = note }
+        range_note[p] = keep
+    end
+    if keep.note then return (text:gsub("[%s%.]+$", "")) .. ". " .. keep.note end
+    return text
+end
 
 -- Reads one window. reread: the game says what it shows has changed.
 local function read_window(p, reread)
@@ -2919,6 +2983,10 @@ local function read_window(p, reread)
             end
         end
     end
+    -- "Out of Range" in battle: which ship and how far (combat.lua; Casey,
+    -- 2026-12-17). The words are kept for the showing, so a reread a
+    -- moment later is the same text and is not said again.
+    text = M.with_range_note(p, text)
     -- The warning's buttons ("Continue", "Return"), read with its message
     -- since 2026-10-16, are left out by tree_parts now, by class: the
     -- English words matched here missed every other language.
@@ -3275,6 +3343,9 @@ local function process(p, kind, trust, retry)
         room_wait[p] = nil
         room_tab_seen[p] = nil
         card_active[p] = nil
+        -- The next "Out of Range" is a new showing, maybe of another target
+        -- (GPT and Opus reviews, 2026-12-17).
+        range_note[p] = nil
         reopen_gen[p] = (reopen_gen[p] or 0) + 1
         M.result_pending = false
         after_change()
@@ -3293,6 +3364,8 @@ local function process(p, kind, trust, retry)
     -- it is read a moment later.
     if kind == "open" and trust and (announced[p] or last_text[p]) then
         announced[p], last_text[p] = nil, nil
+        -- A reopen that absorbed the close: the old showing's note goes too.
+        range_note[p] = nil
         -- A personal log shown again is a new showing (Fable review).
         log_shown_at[p] = nil
         -- A close merged into this open is never told to the listeners: a
@@ -3300,6 +3373,8 @@ local function process(p, kind, trust, retry)
         if p:find("WBP_RoomManagementV2_C", 1, true) then
             pcall(function() require("rooms").room_closed(p) end)
         end
+        -- A point's event window shown again (Opus and GPT re-reviews).
+        if cls == "WBP_POIMultipleChoice_C" then event_window_told(w) end
         open[p] = open[p] or cls
         if not reopen_wait[p] then
             reopen_wait[p] = true
@@ -3328,6 +3403,8 @@ local function process(p, kind, trust, retry)
         return
     end
     fresh[p] = nil
+    -- A point's event window newly up (system.lua's waiting event).
+    if not open[p] and cls == "WBP_POIMultipleChoice_C" then event_window_told(w) end
     open[p] = open[p] or cls
     -- Seen activated while open: closed_card may count it closed later.
     pcall(function() if w:IsActivated() == true then card_active[p] = true end end)
@@ -3645,8 +3722,10 @@ M.error_toast_seq = 0
 local function on_event(name, kind, trust)
     return function(ctx)
         local okp, p = pcall(function() return path_of(ctx:get()) end)
-        if okp and p and kind ~= "close" and p:find("WBP_Toast_Error", 1, true) then
-            M.error_toast_seq = M.error_toast_seq + 1
+        if okp and p and p:find("WBP_Toast_Error", 1, true) then
+            -- In the game's own order: a close queued behind the next
+            -- showing's capture would otherwise drop the new snapshot.
+            if kind == "close" then M.range_toast_closed(p) else M.error_toast_shown(p) end
         end
         if okp and p then queue(p, kind, trust) end
     end

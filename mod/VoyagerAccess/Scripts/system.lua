@@ -641,16 +641,21 @@ local function select(list, i, prefix)
     menu = nil
     local p = list[i]
     selected = p.path
+    crumb.at("system: name")
     M.with_points_done = true
     local okn, name = pcall(name_of, p.actor)
     M.with_points_done = false
     if not okn then error(name) end
     if p.actor:GetClass():GetFName():ToString() ~= "BP_STVSolarSystem_C" then
+        crumb.at("system: marks")
         local marks = system_marks(p.actor)
         if #marks > 0 then name = name .. ", " .. table.concat(marks, ", ") end
     end
+    crumb.at("system: travel")
     local travel = travel_time(p)
+    crumb.at("system: status")
     local text = string.format("%s, %s%s, %s%d of %d", name, status(p), inside_text(p.actor), travel and (travel .. ", ") or "", i, #list)
+    crumb.at("system: said")
     if prefix then text = prefix .. ": " .. text end
     print("[VoyagerAccess] system: " .. text .. "\n")
     speech.say(text, true)
@@ -665,6 +670,7 @@ function M.step(dir)
     -- The inspect view has nothing to move through (M.inspect_view).
     if M.inspect_view() then return speech.say("Backspace goes back.", true) end
     M.last_move = os.clock()
+    crumb.at("system: points")
     local list = points()
     if #list == 0 then
         speech.say("No points of interest", true)
@@ -887,6 +893,41 @@ function M.waiting_verdict(s)
     return "say"
 end
 
+-- A point's event window (WBP_POIMultipleChoice_C) that opens after the
+-- arrival: the waited event did start. A trade event stays Activatable (3)
+-- while its window is up and after the trade, so the state never showed it
+-- open, and "The event at Talaxian Baxial Freighter did not start" was said
+-- after the trade was made (Casey's play, 2026-12-17). Told by popups when
+-- the window opens, not looked for in the 1.5 s look: a trade made and
+-- closed between looks was missed (GPT review). Only a window opened after
+-- the arrival counts: one already up then (another decision holding the
+-- event back) is not this point's event (Opus review).
+-- The waiting record is made on the tick after the game's trip end and the
+-- event window opens about 0.25 s after it, so it normally opens after the
+-- record; a window up to EVENT_WINDOW_BEFORE s before the record counts as
+-- well, in case the game opens it in the same tick (Opus re-review: 3 s
+-- was wider than needed).
+-- Any such window counts, whatever event it shows. Matching the window's
+-- Config against the point's own events (GPT re-review: an unrelated
+-- decision opening during the wait hid the line) was tried and dropped:
+-- at the Talaxian Baxial Freighter (VM, 2026-12-17) the window the game
+-- opened on arrival was DA_POI_Tutorial_LostSpaceship, and the freighter's
+-- EventIds hold only its resource event, so the match said "did not
+-- start" after a real arrival event, the line Casey heard falsely.
+local EVENT_WINDOW_BEFORE = 1
+local event_window_at = -100
+-- cfg: the window's Config full name (logged), or nil.
+function M.event_window_opened(cfg)
+    event_window_at = os.clock()
+    local w = waiting
+    if not w or w.opened then return end
+    w.opened = true
+    print("[VoyagerAccess] course: the event at " .. w.name .. " opened its window (" .. tostring(cfg) .. ")\n")
+end
+function M.event_window_recent()
+    return os.clock() - event_window_at <= EVENT_WINDOW_BEFORE
+end
+
 local function look_waiting()
     local w = waiting
     if not w then return end
@@ -991,7 +1032,13 @@ local function on_completed()
     print("[VoyagerAccess] course: arrived at " .. t.name .. (battle and " (in battle, not said)" or "") .. "\n")
     if battle then return end
     speech.say("Arrived at " .. t.name, false)
-    waiting = { name = t.name, path = t.path, busy = false, token = 0 }
+    M.arrived(t.name, t.path)
+end
+
+-- The arrival's watch on the point's event (on_completed; the tests start
+-- it here).
+function M.arrived(name, path)
+    waiting = { name = name, path = path, busy = false, token = 0, opened = M.event_window_recent() or nil }
     look_waiting()
 end
 
