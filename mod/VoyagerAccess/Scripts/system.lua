@@ -21,6 +21,9 @@ local NAMES = {
     BP_CustomPOILocation_GenericDebrisField_C = "Debris field",
     BP_CustomPOILocation_GenericInterstellarCloud_C = "Interstellar cloud",
     BP_STVShipPOI_C = "Ship",
+    -- No tooltip of its own (Casey's Q Trial probe, 2026-12-18); the
+    -- class fallback said "Sector exit", untranslated (GPT review).
+    BP_STVSectorExit_C = "Sector Exit",
     BP_STVAsteroid_C = "Asteroid",
     BP_STVPlanet_Story_Ocampa_C = "Ocampa",
 }
@@ -183,6 +186,9 @@ local function system_marks(actor)
                             return ro:GetFName():ToString()
                         end)
                         if ok and r == "MI_UI_Voyager_Icon" then marks[#marks + 1] = "Voyager is here" end
+                        -- The Equinox's own icon (Q Trials): the current
+                        -- system was never named (Casey's play, 2026-12-18).
+                        if ok and r == "M_UI_Equinox_Icon" then marks[#marks + 1] = "Equinox is here" end
                         if ok and r and r:find("MainMission", 1, true) then marks[#marks + 1] = "main mission" end
                         -- The Planetoid's blue badge, MID_MI_UI_SideMission_...,
                         -- was never mentioned (State of Flux, VM, 2026-10-15).
@@ -236,6 +242,21 @@ end
 -- German groups thousands with a point, "4.048.0", which was split at the
 -- first point and said "4 point oh 4 8, .0" (German game, 2026-10-18).
 function M.spoken_number(raw)
+    -- French, Polish and Russian group thousands with a narrow or plain
+    -- no-break space ("7 104.0"); the match stopped at it and said
+    -- "Système 7, 104.0 Territoire inoccupé" (VM language round, 2026-12-18).
+    -- Only in the leading number: the rest is the game's text as written
+    -- (GPT fourth review, 2026-12-18).
+    local head, tail = raw:match("^(%d[%d%.,]*)(.*)$")
+    if head then
+        while true do
+            local more, after = tail:match("^\226\128\175(%d[%d%.,]*)(.*)$")
+            if not more then more, after = tail:match("^\194\160(%d[%d%.,]*)(.*)$") end
+            if not more then break end
+            head, tail = head .. more, after
+        end
+        raw = head .. tail
+    end
     local numtxt, rest = raw:match("^(%d[%d%.,]*)%s*(.-)%s*$")
     if not numtxt then return raw end
     -- The point details' system text is "2,208.1", a line break, then the
@@ -391,7 +412,11 @@ local function name_of(actor)
             -- Words may follow the number ("System 8.240.2 Krowtonanisches
             -- Zivilsystem", German, VM, 2026-10-19); spoken_number keeps them.
             local word, n = tip:match("^(%D-)%s*(%d.*)$")
-            if n and word ~= "" then name = word .. " " .. M.spoken_number(n) elseif tip ~= "" then name = tip end
+            -- Japanese puts the number first, no word before it ("7,104.0
+            -- 未領有領域星系"; VM language round, 2026-12-18).
+            if n and word ~= "" then name = word .. " " .. M.spoken_number(n)
+            elseif n then name = M.spoken_number(n)
+            elseif tip ~= "" then name = tip end
         end)
         pcall(function()
             local warn = actor.SystemWarning:ToString()
@@ -409,7 +434,7 @@ local function name_of(actor)
     -- the fallback.
     local ok, tip = pcall(function() return actor:GetTooltipWidgetText():ToString() end)
     if ok and type(tip) == "string" and tip ~= "" then return tip end
-    -- tr.word: Ship
+    -- tr.word: Ship | Sector Exit
     if NAMES[cls] then return require("tr").word(NAMES[cls]) end
     local class = cls:match("^BP_STVPlanet_Class(%w+)_C$")
     if class then return "Class " .. class .. " planet" end
@@ -513,12 +538,42 @@ local PLAYER_SHIPS = { "BP_SectorVoyager_C", "BP_SectorVoyager_Sandbox_C", "BP_S
 M.PLAYER_SHIPS = PLAYER_SHIPS
 
 local function voyager()
+    -- The game's own answer first, STVJourneySubsystem.ControlledShip, when
+    -- it is one of the player's ships in the level: with the Equinox flown
+    -- and a Voyager actor loaded too, Set course read Voyager's place (GPT
+    -- third review, 2026-12-18). The class search is the fallback.
+    local c = nil
+    pcall(function()
+        local j = FindFirstOf("STVJourneySubsystem")
+        local s = j and j:IsValid() and j.ControlledShip
+        if not (s and s:IsValid()) then return end
+        local full = s:GetFullName()
+        local cls = full:match("^(%S+)")
+        if not full:find("PersistentLevel", 1, true) then return end
+        for _, p in ipairs(PLAYER_SHIPS) do
+            if p == cls then c = s end
+        end
+    end)
+    if c then return c end
     for _, cls in ipairs(PLAYER_SHIPS) do
         for _, v in ipairs(FindAllOf(cls) or {}) do
             if v:IsValid() and path_of(v):find("PersistentLevel", 1, true) then return v end
         end
     end
     return nil
+end
+
+-- Whether the ship flown is the Equinox (Q Trials), for the mod's lines
+-- that name the player's ship. Voyager when it cannot be told. Judged by
+-- the ship voyager() finds (the game's ControlledShip, then the classes),
+-- not by any Equinox actor in the level (Opus review, 2026-12-18).
+function M.on_equinox()
+    -- voyager() asks the game's ControlledShip first (GPT re-review).
+    local ok, yes = pcall(function()
+        local v = voyager()
+        return v ~= nil and v:GetFullName():match("^(%S+)") == "BP_SectorEquinox_C"
+    end)
+    return ok and yes == true
 end
 
 -- The trip's length in cycles, as the game shows it under the selected
@@ -543,6 +598,27 @@ end
 -- Points in the current system as { poi, actor, path, dist }, nearest first.
 local order = nil   -- { paths, used }: the list order the player is browsing
 
+-- A sector exit (BP_STVSectorExit_C, a free object of the Sector Map) is
+-- shown while one of its events is: "Leave the sector via the designated
+-- exit" had no exit in the list, which took star systems only (Casey's Q
+-- Trial, 2026-12-18). Of that sector's four exits one was Activatable and
+-- three BlockedInvisible, and those three are not on the map. Only the
+-- states of a live event count: None, Completed and Failed do not (GPT
+-- review, 2026-12-18). The actor's bHidden is judged by the caller.
+local LIVE = { BlockedVisible = true, Activatable = true, Active = true, AwaitingConfirmation = true }
+local function exit_shown(poi)
+    local shown = false
+    pcall(function()
+        local es = FindFirstOf("STVEventSubsystem")
+        local E = StaticFindObject("/Script/STVoyager.ESTVEventState")
+        poi.EventIds:ForEach(function(_, v)
+            local st = E:GetNameByValue(es:GetEventStateById(v:get())):ToString()
+            if LIVE[st:match("(%w+)$") or ""] then shown = true end
+        end)
+    end)
+    return shown
+end
+
 local function points()
     local ship = voyager()
     local from = ship and ship:K2_GetActorLocation()
@@ -557,7 +633,9 @@ local function points()
                 local cls = a:GetClass():GetFName():ToString()
                 -- The Sector Map lists star systems, the System Map the
                 -- rest (2026-10-14).
-                local want = (cls == "BP_STVSolarSystem_C") == sector
+                local exit = cls == "BP_STVSectorExit_C"
+                local want = (cls == "BP_STVSolarSystem_C" or exit) == sector
+                if exit and want then want = exit_shown(c) end
                 -- Voyager herself; in Q Trials her class is
                 -- BP_SectorVoyager_Sandbox_C, listed as "SectorVoyager
                 -- Sandbox, scanned" (VM, 2026-10-14).
@@ -1121,6 +1199,19 @@ local function ship_at_point()
     pcall(function()
         local j = FindFirstOf("STVJourneySubsystem")
         if j and j:IsValid() and j:IsTravelling() then out = "" return end
+        -- The shared lookup first (ControlledShip): its own class search
+        -- took Voyager with the Equinox flown (GPT fourth review,
+        -- 2026-12-18). Its search, any ship not a default object, is kept
+        -- as the fallback.
+        local ship = voyager()
+        if ship then
+            local poi = ship.CurrentPOI
+            if poi and poi:IsValid() then
+                local owner = poi:GetOwner()
+                if owner and owner:IsValid() then out = path_of(owner) end
+            end
+            return
+        end
         for _, cls in ipairs(PLAYER_SHIPS) do
             for _, s in ipairs(FindAllOf(cls) or {}) do
                 if s:IsValid() and not s:GetFullName():find("Default__", 1, true) then
@@ -1142,12 +1233,16 @@ end
 -- became ready while Voyager was there (Sobras, the Kazon Raider, VM,
 -- 2026-10-16) waited for a trip away and back.
 local function already_at(name, actor)
-    local text = "Voyager is already at " .. name
+    -- The ship flown: "Voyager is already at Debris Field" on the Equinox
+    -- (Casey's Q Trial, 2026-12-18).
+    local eq = M.on_equinox()
+    local text = (eq and "Equinox is already at " or "Voyager is already at ") .. name
     pcall(function()
         if type(actor) == "string" then actor = StaticFindObject(actor) end
         local marks = (actor and actor:IsValid()) and system_marks(actor) or {}
         if table.concat(marks, ","):find("mission", 1, true) then
-            text = text .. ". Its story starts when Voyager arrives: set course to another point, then back here"
+            text = text .. (eq and ". Its story starts when Equinox arrives: set course to another point, then back here"
+                or ". Its story starts when Voyager arrives: set course to another point, then back here")
         end
     end)
     return text
@@ -1257,12 +1352,9 @@ local function aim_at(actor, click)
     local ok = pcall(function()
         local pc = FindFirstOf("PlayerController")
         local lib = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
-        local voy = nil
-        for _, cls in ipairs(PLAYER_SHIPS) do
-            for _, x in ipairs(FindAllOf(cls) or {}) do
-                if x:IsValid() and x:GetFullName():find("PersistentLevel", 1, true) then voy = x end
-            end
-        end
+        -- The shared lookup (ControlledShip first); the last ship found by
+        -- class nudged away from an idle Equinox (GPT fourth review).
+        local voy = voyager()
         if not (pc and lib and voy) then error("no camera") end
         local size = lib:GetViewportSize(pc)
         local w, h = size.X, size.Y

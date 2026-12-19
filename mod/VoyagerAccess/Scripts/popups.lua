@@ -983,7 +983,11 @@ local function overview_lines(path)
             if by.ReqCE_Value then out[#out + 1] = "Required combat energy " .. by.ReqCE_Value:gsub("/", " of ") end
             if by.reduction then out[#out + 1] = "Combat power lost to missing energy " .. by.reduction end
             if by.ACP then out[#out + 1] = "Combat ally " .. by.ACP end
-            if by.TCP then out[#out + 1] = "Voyager combat power " .. by.TCP .. (by.avgNmyPwr and (", against average enemy power " .. by.avgNmyPwr) or "") end
+            if by.TCP then
+                local eq = false
+                pcall(function() eq = require("system").on_equinox() end)
+                out[#out + 1] = (eq and "Equinox combat power " or "Voyager combat power ") .. by.TCP .. (by.avgNmyPwr and (", against average enemy power " .. by.avgNmyPwr) or "")
+            end
             return out
         end
     end
@@ -1072,7 +1076,10 @@ function M.overview_summary(lines)
         for i = 2, #lines do if test(lines[i]) then return true end end
         return false
     end
-    local combat = function(l) return l:find("^Voyager combat power") or l:find("^Combat power lost") end
+    -- Equinox too, when she is flown (GPT review, 2026-12-18).
+    local combat = function(l)
+        return l:find("^Voyager combat power") or l:find("^Equinox combat power") or l:find("^Combat power lost")
+    end
     local morale = function(l) return l:find("^Total ") or l:find("^Current morale") end
     -- Only the three long tabs, each known by one of the mod's own labels
     -- (English here in every language). The Crew tab has "Total" lines too
@@ -1485,7 +1492,7 @@ local TUTORIAL_KEYS = {
     ["Combat Allies"] = "open the Bridge with Enter; on its Combat Allies tab (Left and Right switch tabs), Up and Down move through the allies, each read with its combat power, recruitment cost and upkeep, and Enter chooses one",
     ["Ex-Borg"] = "C reads your crew; to build alcoves, move to an empty building space in the ship view and press Enter",
     ["Heroes"] = "Up and Down move between the options; Left and Right choose a hero, No hero first, and Enter picks the option with that hero",
-    ["Sector Goals and Exits"] = "O reads the sector goal; in Q Trials, press N and choose Leave sector to pick an exit",
+    ["Sector Goals and Exits"] = "O reads the sector goal; in Q Trials, press L, or N and choose Leave sector, to pick an exit",
     ["Q-Modifiers"] = "on the Q Trials setup, Up and Down move to Q Modifier and Enter opens its choices; Up and Down choose one and Enter picks it",
 }
 

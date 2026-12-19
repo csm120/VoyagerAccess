@@ -443,27 +443,44 @@ end
 -- its centre, so a Bio Lab built on the space you chose was as near as the
 -- empty space beside it, and "Empty building space" was read after building
 -- (VM, 2026-10-17). Cells are the grid's DefaultRoomExtend.Y (400) wide.
-local half_cache = {}
-local function half_span(t)
-    if half_cache[t] then return half_cache[t] end
-    if NO_POWER[raw_name(t)] then half_cache[t] = 0; return 0 end
+-- The width is the hull's own (GridSize.Y, as describe says it), the type's
+-- level 0 config only when that cannot be read. It was cached per room type
+-- from the first ship seen: after Voyager (Main Engineering 6 wide) the
+-- Equinox's 4-wide Main Engineering seemed to cover Life Support beside it,
+-- and Left from Life Support skipped Main Engineering (Casey's play,
+-- 2026-12-18).
+-- cell: the grid's cell width, looked up once per search by the caller
+-- (Opus review, 2026-12-18); nil looks it up here.
+local function half_span(h, cell)
+    local t = h:GetRoomType()
     local ok, half = pcall(function()
-        local cell = FindFirstOf("STVRoomGrid").DefaultRoomExtend.Y
-        local w = require("construction").extent(t)
+        cell = cell or FindFirstOf("STVRoomGrid").DefaultRoomExtend.Y
+        local w = nil
+        pcall(function() w = math.floor(h.GridSize.Y + 0.5) end)
+        -- A ruin has its own width too (4 wide on the Equinox; GPT review,
+        -- 2026-12-18); with none to read, ruins and shafts count as none.
+        if not (w and w >= 1) then
+            if NO_POWER[raw_name(t)] then return 0 end
+            w = require("construction").extent(t)
+        end
         return (w - 1) * cell / 2
     end)
     if not (ok and half and half >= 0) then return 0 end
-    half_cache[t] = half
     return half
 end
 
+-- The room on the selected deck that covers the selected place; when two
+-- do (touching edges), the one whose centre is nearer.
 local function index_of_selected(list)
     if not selected then return nil end
-    local best, best_d = nil, math.huge
+    local best, best_d, best_c = nil, math.huge, math.huge
+    local cell = nil
+    pcall(function() cell = FindFirstOf("STVRoomGrid").DefaultRoomExtend.Y end)
     for i, r in ipairs(list) do
         if r.deck == selected.deck then
-            local d = math.max(0, math.abs(r.y - selected.y) - half_span(r.hull:GetRoomType()))
-            if d < best_d then best, best_d = i, d end
+            local c = math.abs(r.y - selected.y)
+            local d = math.max(0, c - half_span(r.hull, cell))
+            if d < best_d or (d == best_d and c < best_c) then best, best_d, best_c = i, d, c end
         end
     end
     return best

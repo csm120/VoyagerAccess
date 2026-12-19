@@ -57,6 +57,7 @@ local GROUPS = {
         "Enter: Scan and Set course. Backspace closes that list",
         "Shift Enter: set course at once",
         "I: adds the trip's progress while Voyager is under way",
+        "L, the game's key in Q Trials, also in the ship view: Leave Sector, the list of exits from this sector. Up and Down choose, Enter leaves; the mod holds it for you",
     } },
     { "Events at a point of interest", {
         "Up and Down: the options. R reads the locked ones",

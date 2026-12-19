@@ -146,7 +146,12 @@ follows them.
    ship has stopped short. A point whose events are all over says "done";
    arriving there again opens nothing. Arriving at any other point opens its
    event by itself. When the chosen point is off screen (after story
-   scenes, for example), Set course zooms the map out by itself first. In an event at a point of interest, Up and Down
+   scenes, for example), Set course zooms the map out by itself first.
+   In Q Trials the way out of a sector is the Leave Sector window, not a
+   point on either map: L (the game's own key there) or N's Leave sector
+   opens it, Up and Down go through the exits, and Enter takes the selected
+   one (the game wants it held; the mod holds it for you). When a goal says to leave the sector, the mod says so the first two times,
+   and F1 says it in the ship view and on the maps. In an event at a point of interest, Up and Down
    move through the options; where an option can take a hero (Q Trials),
    the option names the hero the game will send, with that hero's chances
    (since Patch 2.3 the game starts on No hero). Left and Right choose among No hero and the

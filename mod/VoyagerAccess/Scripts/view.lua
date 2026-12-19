@@ -133,7 +133,9 @@ local function check_trip_hold()
             if require("ship").active() then return end
             if not sys.travelling() then return end
             if require("help").context() ~= "system" then return end
-            speech.say("The view did not change while Voyager travels.", true)
+            local eq = false
+            pcall(function() eq = require("system").on_equinox() end)
+            speech.say(eq and "The view did not change while Equinox travels." or "The view did not change while Voyager travels.", true)
             local st = sys.travel_status()
             if st then speech.say(st, false) end
         end)
@@ -189,6 +191,17 @@ local NAV = {
     { "Leave sector", "SandboxExitSector" },
 }
 local nav_items, nav_index = nil, nil
+
+-- Whether the bar shows Leave sector, usable (Q Trials): L opens the same
+-- window (quest.with_leave_hint, help F1). Enabled too, as N's list judges
+-- it (GPT review, 2026-12-18).
+function M.leave_sector_shown()
+    local ok, yes = pcall(function()
+        local b = find("SandboxExitSector")
+        return b ~= nil and b:GetIsEnabled() == true
+    end)
+    return ok and yes == true
+end
 
 -- Only in the ship view and the System Map, where the bar lives: opened
 -- over the game menu, Up and Down moved both the list and the menu, and the

@@ -114,6 +114,14 @@ class OverviewSummaryTests(unittest.TestCase):
         self.assertEqual(len(s), 2)
         self.assertTrue(s[1].startswith("Voyager combat power 77, against average enemy power 60"))
 
+    def test_combat_opens_on_equinox_combat_power(self):
+        # GPT review, 2026-12-18: on the Equinox the line names her, and the
+        # summary knew only "Voyager combat power".
+        rows = [l.replace("Voyager combat power", "Equinox combat power") for l in COMBAT]
+        s = self.summary(rows)
+        self.assertEqual(len(s), 2)
+        self.assertTrue(s[1].startswith("Equinox combat power 77, against average enemy power 60"))
+
     def test_crew_tab_is_read_whole(self):
         # It has "Total" lines but is no Morale tab (VM, 2026-11-29), and its
         # zero rows and headings matter (Fable review): read whole.

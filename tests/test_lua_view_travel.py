@@ -195,7 +195,9 @@ class DeclareTravelShipViewTests(unittest.TestCase):
         # stubs leave out, so it still returns false).
         self.g.on_ship = False
         self.declare("System 9 8 5 6 point 2", "/Game/X.Y")
-        self.assertEqual(self.g.journey_looked, 1)
+        # At least once: since 2026-12-18 the ship lookup asks the journey
+        # for ControlledShip too.
+        self.assertGreaterEqual(self.g.journey_looked, 1)
 
     def test_course_aiming_bounded(self):
         self.assertFalse(self.M.course_aiming())

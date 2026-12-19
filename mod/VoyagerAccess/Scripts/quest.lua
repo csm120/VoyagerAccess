@@ -243,7 +243,13 @@ function M.after_call()
 end
 function M.forget_call() call_at = nil end
 
+-- The goals the last M.changes added or changed, for the L hint: a goal
+-- finished in the same update ("Done: Leave the Sector") is not one (GPT
+-- re-review, 2026-12-18).
+M.fresh_goals = {}
+
 function M.changes(old, new)
+    M.fresh_goals = {}
     local function index(list)
         local missions, goals, shapes = {}, {}, {}
         for _, m in ipairs(list) do
@@ -337,6 +343,7 @@ function M.changes(old, new)
             if not old_g[key .. "\0" .. bare(g)] then
                 if old_m[key] and old_s[key .. "\0" .. shape(g)] then changed[#changed + 1] = g
                 else added[#added + 1] = g end
+                M.fresh_goals[#M.fresh_goals + 1] = g
             end
         end
         if #changed > 0 then
@@ -357,11 +364,107 @@ function M.changes(old, new)
     return table.concat(parts, ". ") .. "."
 end
 
+-- The game's Q Trials goals that mean leaving the sector, in every language
+-- it ships (Sandbox.locres: ST_SandboxQL_Sector_Krowtonan
+-- KrowtonanTurnBackText, ST_SandboxQL_Situations
+-- Generic_Quest_FlyToSectorExit_POI and Generic_Quest_TriggerSectorExit_UI),
+-- end punctuation left off. Not the goals that name a prompt on the Bridge.
+local EXIT_GOALS = {
+    "Leave the sector via the designated exit", "Proceed to the designated sector exit coordinates",
+    "Verlasse den Sektor über den vorgesehenen Ausgang", "Fliege zu den angegebenen Koordinaten des Sektorausgangs",
+    "Abandona el sector por la salida designada", "Diríjase a las coordenadas de salida del sector designadas",
+    "Quittez le secteur par la sortie désignée", "Rejoignez les coordonnées désignées pour la sortie du secteur",
+    "指定された出口から星域を離れる", "指定された星域の出口座標へ向かう",
+    "Opuść sektor wyznaczonym wyjściem", "Udaj się do wyznaczonych współrzędnych wyjścia z sektora",
+    "Покинуть сектор через указанный выход", "Следовать к заданным координатам выхода из сектора",
+    "通过指定出口离开星区", "继续前往指定的星区出口坐标",
+}
+-- Generic_Quest_TriggerSectorExit_UI: counted only as a whole goal. As
+-- part of a line they matched the goals that leave by a prompt on the
+-- Bridge ("Engage transwarp drive via the prompt on the Bridge to leave the
+-- sector"; Opus re-review, 2026-12-18).
+local SHORT_GOALS = { "Leave the Sector", "Den Sektor verlassen", "Abandonar el sector", "Quitter le secteur",
+    "星域を離れる", "Opuść sektor", "Покинуть сектор", "离开星区" }
+
+local function whole_goal(low, g)
+    local from = 1
+    while true do
+        local s, e = low:find(g, from, true)
+        if not s then return false end
+        local before = low:sub(1, s - 1)
+        local after = low:sub(e + 1)
+        local starts = before == "" or before:find(": $") or before:find("%. $") or before:find("。$")
+        local ends = after == "" or after:find("^%.") or after:find("^。")
+        if starts and ends then return true end
+        from = e + 1
+    end
+end
+
+-- one: text is a single goal, so a short goal must be all of it (GPT third
+-- review: "Leave the Sector. Wait for a COMMS request." is one goal).
+local function has_exit_goal(text, one)
+    local low = text:lower()
+    for _, g in ipairs(EXIT_GOALS) do
+        if low:find(g:lower(), 1, true) then return true end
+    end
+    -- ASCII spaces and full stops, and "。" as one sequence: a byte class
+    -- with "。" in it cut the last byte of Russian "сектор" (Opus review).
+    local bare_goal = nil
+    if one then
+        bare_goal = (low:gsub("^%s+", ""))
+        repeat
+            local before = bare_goal
+            bare_goal = (bare_goal:gsub("[%s%.]+$", ""))
+            bare_goal = (bare_goal:gsub("。$", ""))
+        until bare_goal == before
+    end
+    for _, g in ipairs(SHORT_GOALS) do
+        if one then
+            if bare_goal == g:lower() then return true end
+        elseif whole_goal(low, g:lower()) then return true end
+    end
+    return false
+end
+
+-- Every goal of a mission list (M.objective's second answer), in order.
+function M.goals_of(missions)
+    local out = {}
+    for _, m in ipairs(missions or {}) do
+        for _, g in ipairs(m.goals or {}) do out[#out + 1] = g end
+    end
+    return out
+end
+
+-- With an exit goal in Q Trials, where the bar shows Leave sector: the
+-- first two times, how to leave. "Leave the sector via the designated exit"
+-- and the exit was looked for on both maps; the way out is the Leave Sector
+-- window on L, which is not obvious (Casey, 2026-12-18). By the goal, not
+-- by "New mission": the goal came as a changed objective (GPT review).
+-- goals: when text is M.changes's announcement, the goals it added or
+-- changed (M.fresh_goals), each judged alone; otherwise text is the whole
+-- current list (O, or the first reading) and is judged itself.
+function M.with_leave_hint(text, goals)
+    if not text then return text end
+    local exit = false
+    if goals then
+        for _, g in ipairs(goals) do
+            if has_exit_goal(g, true) then exit = true end
+        end
+    else
+        exit = has_exit_goal(text)
+    end
+    if not exit then return text end
+    local ok, shown = pcall(function() return require("view").leave_sector_shown() end)
+    if not (ok and shown) then return text end
+    return text .. require("hints").text("leave_sector", " L opens Leave Sector, the list of exits from this sector.")
+end
+
 function M.say_objective()
     -- In battle the quest panel is hidden; the combat goal is the one shown.
     local goal = require("combat").active() and require("combat").objective()
     if goal then return speech.say("Combat goal: " .. goal, true) end
-    speech.say(M.objective() or "No objective shown", true)
+    local text, missions = M.objective()
+    speech.say(M.with_leave_hint(text or "No objective shown", text and M.goals_of(missions) or nil), true)
 end
 
 local last_missions = nil   -- the list behind last, once read this session
@@ -454,7 +557,9 @@ local function look()
         ExecuteInGameThreadWithDelay(300, function()
             local okc, change = pcall(function() return before and M.changes(before, missions) end)
             if okc and change == "" then return end
-            speech.say((okc and change) or ("Objective: " .. said_now), false)
+            local from_changes = okc and change
+            speech.say(M.with_leave_hint(from_changes or ("Objective: " .. said_now),
+                from_changes and M.fresh_goals or M.goals_of(missions)), false)
         end)
         last = now
         write_last(now)

@@ -1,5 +1,15 @@
 # New in Voyager Access
 
+## Friday December 18th 2026
+
+Version 0.4.31
+
+- Fixed: on the Equinox in Q Trials, Left and Right along a deck could skip a room. After a game on Voyager the mod still used Voyager's room widths, so the Equinox's narrower Main Engineering seemed to cover Life Support beside it. Each room's own width is used now.
+- New: in Q Trials, the way out of a sector is usually the game's Leave Sector window, not a place on either map. (A few sectors have you leave another way, such as a prompt on the Bridge, and their goal says so.) When a goal tells you to leave the sector, the mod adds, the first two times, that L opens Leave Sector, the list of exits from this sector. F1 in the ship view and on the maps says it too, and so does Control F1.
+- Fixed: on the Equinox, lines about your own ship named Voyager. "Equinox is already at", the Overview's combat power and the travel line now name the Equinox.
+- New: the Sector Map says "Equinox is here" on the system the Equinox is in, as it says "Voyager is here" for Voyager.
+- Fixed: in French, Polish, Russian and Japanese, star system numbers on the maps are read digit by digit again. A system such as "7 104" was said as two numbers, with a stray ".0" after it.
+
 ## Thursday December 17th 2026
 
 Version 0.4.30

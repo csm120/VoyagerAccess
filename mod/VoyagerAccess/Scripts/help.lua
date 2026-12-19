@@ -147,7 +147,13 @@ function M.say_help()
         or (require("techtree").open() and "techtree")
         or (overview_open() and "overview")
         or M.context()
-    speech.say((HELP[ctx] or HELP.none) .. " Control F1 lists every key.", true)
+    local text = HELP[ctx] or HELP.none
+    -- Q Trials: the way out of a sector (Casey, 2026-12-18).
+    if ctx == "ship" or ctx == "system" or ctx == "none" then
+        local ok, shown = pcall(function() return require("view").leave_sector_shown() end)
+        if ok and shown then text = text .. " L opens Leave Sector, the list of exits from this sector." end
+    end
+    speech.say(text .. " Control F1 lists every key.", true)
 end
 
 -- I: where am I (L until 0.3.6: the game opens Leave Sector on L in Q Trials). The kind of screen and what is selected on it, read the

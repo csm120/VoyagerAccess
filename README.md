@@ -87,6 +87,8 @@ Starting a game in the full game:
 
 Q Trials setup: the ship and its numbers are read when the setup opens, and Left and Right Arrow change ship. Up and Down Arrow move through the captain, the hero slots, the Q Modifier, the Q Challenges level and Start Game. Enter on any of them opens its list of choices, and Enter picks one; locked choices say so. In the hero list, Enter chooses or removes a hero and says how many you have, and Confirm closes the list.
 
+Leaving a sector in Q Trials: the way out is usually the game's Leave Sector window, not a place on the System Map or the Sector Map. A few sectors have you leave another way, such as a prompt on the Bridge, and their goal says so. L, the game's own key, opens it (so does N, then Leave sector); Up and Down Arrow go through the exits, and Enter takes the one you are on (the game wants it held; Voyager Access holds it for you). When a goal tells you to leave the sector, Voyager Access reminds you of L the first two times. When you fly the Equinox, the mod's lines about your ship name the Equinox.
+
 Dialogue and cutscenes:
 
 1. Enter continues. If the game holds a line for a moment in the story, Enter says "The line has not moved on yet." When the game stalls just as you press Enter and ignores it, Voyager Access presses again for you. When choices appear, Up and Down Arrow move between them and Enter picks one. A major decision, which the game wants held down, is held for you.
